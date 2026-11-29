@@ -29,7 +29,7 @@ function exportNotes(version) {
 }
 
 test("a custom release can explicitly use the stable channel", () => {
-  const notes = exportNotes("0.61.0-custom-0.2");
+  const notes = exportNotes("0.61.0-custom-0.3");
   assert.match(notes.release, /^<!-- channel: stable -->\n/);
   assert.doesNotMatch(notes.updater, /<!-- channel:/);
   assert.match(notes.release, /Linux: AppImage and deb packages\./);

@@ -4,7 +4,7 @@ This file is the product changelog shown inside the app. Keep entries newest fir
 
 ---
 
-## v0.61.0-custom-0.2
+## v0.61.0-custom-0.3
 **Released on:** 2026-11-29
 
 **Title:** Upstream 0.61.0 with Custom features
