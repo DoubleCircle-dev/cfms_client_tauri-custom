@@ -443,6 +443,7 @@ jobs:
           version: 12.19.0
 
       - name: Prepare release notes
+        id: release_notes
         run: |
           pnpm app:release-notes -- \
             --version "${{ needs.version.outputs.version }}" \
@@ -450,6 +451,12 @@ jobs:
             --repository "${{ github.repository }}" \
             --run-url "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             --out-dir release-metadata
+          IFS= read -r channel < release-metadata/release-notes.md
+          case "$channel" in
+            '<!-- channel: stable -->') echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+            '<!-- channel: alpha -->'|'<!-- channel: beta -->') echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Invalid release channel marker: $channel"; exit 1 ;;
+          esac
 
       - name: Download all artifacts
         uses: actions/download-artifact@v4
@@ -593,5 +600,5 @@ jobs:
             artifacts/SHA256SUMS.txt
             artifacts/latest.json
           draft: false
-          prerelease: ${{ contains(needs.version.outputs.version, '-') }}
+          prerelease: ${{ steps.release_notes.outputs.prerelease }}
           generate_release_notes: false

@@ -4,6 +4,22 @@ This file is the product changelog shown inside the app. Keep entries newest fir
 
 ---
 
+## v0.61.0-custom-0.1
+**Released on:** 2026-11-29
+
+**Title:** Upstream 0.61.0 with Custom features
+<!-- channel: stable -->
+
+### Added
+- Merge upstream 0.61.0, including protocol 31, the redesigned home page, CACL editing, audit filters, and managed authentication keys.
+- Retain Custom extensions, file update checks, and file synchronization.
+
+### Fixed
+- Integrate Custom file and access-rule workflows with the upstream changes.
+- Keep CodeMirror and CACL parser dependencies compatible after the merge.
+
+---
+
 ## v0.61.0
 **Released on:** 2026-11-26
 

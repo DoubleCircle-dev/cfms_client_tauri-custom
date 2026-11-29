@@ -44,7 +44,7 @@ Notes:
 }
 
 function resolveRepo(relativePath) {
-  return path.join(root, relativePath);
+  return path.resolve(root, relativePath);
 }
 
 function readText(relativePath) {
@@ -171,12 +171,22 @@ function parseChangelog(markdown) {
         version: section[1].trim(),
         title: null,
         date: null,
+        channel: null,
         content: [],
       };
       continue;
     }
 
     if (!current) continue;
+
+    const channel = line.match(/^<!--\s*channel:\s*(.*?)\s*-->$/u);
+    if (channel) {
+      if (current.channel || !["stable", "beta", "alpha"].includes(channel[1])) {
+        throw new Error(`Invalid or duplicate release channel in ${current.version}.`);
+      }
+      current.channel = channel[1];
+      continue;
+    }
 
     const released = line.match(/^\*\*Released on:\*\*\s*(.+)$/u);
     if (released) {
@@ -378,7 +388,7 @@ function releaseChannel(version) {
 
 function buildReleaseBody(entry, options) {
   const version = normalizeVersion(options.version);
-  const channel = releaseChannel(version);
+  const channel = entry.channel ?? releaseChannel(version);
   const runUrl = options.runUrl;
   const repository = options.repository;
   const body = [
@@ -392,7 +402,9 @@ function buildReleaseBody(entry, options) {
     "",
     "### Downloads",
     "- Windows: MSI and NSIS installers.",
-    "- Linux: AppImage, deb and rpm packages.",
+    version.includes("-")
+      ? "- Linux: AppImage and deb packages."
+      : "- Linux: AppImage, deb and rpm packages.",
     "- Android: arm64-v8a and x86_64 APKs, a universal compatibility APK, and a universal AAB.",
     "",
     "### Verification",

@@ -1597,6 +1597,7 @@ export const en = {
       addSubnet: 'Add subnet',
       noSubnetRules: 'No IP subnet block rules found.',
       noReason: 'No reason provided',
+      permanent: 'Permanent',
       rulePeriod: 'Effective period: {start} — {end}',
       status: {
         scheduled: 'Scheduled',

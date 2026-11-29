@@ -127,12 +127,13 @@ Windows MSI packages use a numeric four-part installer version derived from
 the base version and Custom iteration; the app and updater continue to use the
 full `-custom-X.Y` version.
 
-Custom prerelease tags are classified into the existing **Alpha** update
-channel by the release workflow, even though `alpha` is not part of the version
-string. Users need **Custom** as the update source and **Alpha** as the channel
-to receive these releases. Linux prereleases publish AppImage and Debian
-packages; RPM does not support the hyphenated Custom version string and is
-omitted for prereleases. Stable releases continue to include RPM packages.
+Custom versions default to the **Alpha** update channel. To publish a Custom
+version as Stable or Beta, add `<!-- channel: stable -->` or
+`<!-- channel: beta -->` to that version's changelog entry before tagging.
+The workflow uses this channel for both updater metadata and the GitHub Release
+prerelease flag. Linux builds with hyphenated versions publish AppImage and
+Debian packages; RPM is omitted because it does not support the version string.
+Stable versions without a hyphen continue to include RPM packages.
 
 Pushing the tag triggers `.github/workflows/release.yml`, which publishes the
 release and its desktop updater manifest and Android APKs to the Custom

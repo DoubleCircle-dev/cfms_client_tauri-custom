@@ -1,5 +1,6 @@
 overrides:
   "@lezer/common": "1.5.7"
+  "@lezer/highlight": "1.2.5"
 
 allowBuilds:
   codemirror-lang-cacl: true

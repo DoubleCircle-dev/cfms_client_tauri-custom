@@ -1587,6 +1587,7 @@ export const zh_CN = {
       addSubnet: '添加网段',
       noSubnetRules: '没有 IP 网段封锁规则。',
       noReason: '未填写理由',
+      permanent: '永久',
       rulePeriod: '生效期限：{start} — {end}',
       status: {
         scheduled: '待生效',

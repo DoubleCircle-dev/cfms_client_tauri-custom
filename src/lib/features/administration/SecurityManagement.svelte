@@ -360,7 +360,7 @@
                     <span class="status-chip status-chip--{rule.status}">{$t(`manage.security.status.${rule.status}`)}</span>
                   </div>
                   <p class="record-reason">{rule.reason || $t('manage.security.noReason')}</p>
-                  <p class="record-meta">{$t('manage.security.rulePeriod', { values: { start: formatTimestamp(rule.starts_at), end: rule.expires_at === null ? $t('manage.permanent') : formatTimestamp(rule.expires_at) } })}</p>
+                  <p class="record-meta">{$t('manage.security.rulePeriod', { values: { start: formatTimestamp(rule.starts_at), end: rule.expires_at === null ? $t('manage.security.permanent') : formatTimestamp(rule.expires_at) } })}</p>
                 </div>
                 {#if canManageSubnets}
                   <div class="record-actions">
