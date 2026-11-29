@@ -70,8 +70,6 @@ jobs:
           node-version: 24
 
       - uses: pnpm/action-setup@v6
-        with:
-          version: 12.19.0
 
       - name: Ensure changelog entry
         run: pnpm app:changelog -- --version "${{ needs.version.outputs.version }}" --write
@@ -244,8 +242,6 @@ jobs:
           node-version: 24
 
       - uses: pnpm/action-setup@v6
-        with:
-          version: 12.19.0
 
       - name: Ensure changelog entry
         run: pnpm app:changelog -- --version "${{ needs.version.outputs.version }}" --write
@@ -340,8 +336,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
-        with:
-          version: 12.19.0
 
       - name: Ensure changelog entry
         run: pnpm app:changelog -- --version "${{ needs.version.outputs.version }}" --write
@@ -439,8 +433,6 @@ jobs:
           node-version: 24
 
       - uses: pnpm/action-setup@v6
-        with:
-          version: 12.19.0
 
       - name: Prepare release notes
         id: release_notes

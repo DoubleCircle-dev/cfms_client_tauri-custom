@@ -201,7 +201,8 @@ To trigger a release manually:
 ### Desktop
 
 ```bash
-# Prerequisites: Node.js 22+, Rust stable
+# Prerequisites: Node.js 22+, Corepack, Rust stable
+corepack enable         # Use the pnpm version pinned in package.json
 pnpm install
 pnpm tauri dev         # Development mode with hot-reload
 pnpm tauri build       # Production build

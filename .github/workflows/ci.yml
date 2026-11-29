@@ -63,8 +63,6 @@ jobs:
           node-version: 24
       
       - uses: pnpm/action-setup@v6
-        with:
-          version: 12.19.0
 
       - run: pnpm install --frozen-lockfile
 
