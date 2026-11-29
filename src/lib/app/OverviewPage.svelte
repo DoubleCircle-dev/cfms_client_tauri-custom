@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { _ as t } from 'svelte-i18n';
   import {
@@ -8,17 +8,25 @@
     getDocumentInfo,
     listDirectoryPage,
     loadUserPreference,
-    searchFiles,
     type SearchDirectoryEntry,
     type SearchDocumentEntry,
-    type SearchFilesResponse,
   } from '$lib/api';
   import { isAccessDeniedError, serverErrorStatus } from '$lib/api/server-errors';
   import Icon from '$lib/shared/ui/Icon.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
   import HomeRecordPanel from '$lib/features/files/HomeRecordPanel.svelte';
   import FileCheckHistoryPanel from '$lib/features/files/FileCheckHistoryPanel.svelte';
-  import ServerSearchDialog, { type SearchResultRow } from '$lib/features/files/ServerSearchDialog.svelte';
+  import SearchPreviewList from '$lib/features/files/SearchPreviewList.svelte';
+  import ServerSearchView from '$lib/features/files/ServerSearchView.svelte';
+  import {
+    toSearchResultRows,
+    type SearchResultRow,
+  } from '$lib/features/files/search-grouping';
+  import {
+    createSearchPreviewController,
+  } from '$lib/features/files/search-preview-controller.svelte.ts';
+  import {
+    createServerSearchController,
+  } from '$lib/features/files/server-search-controller.svelte.ts';
   import { normalizeDirectoryId, ROOT_DIRECTORY_ID } from '$lib/features/files/file-browser';
   import {
     clearFavoriteRecords,
@@ -35,7 +43,6 @@
     type RecentFileRecord,
   } from '$lib/features/files/file-preferences';
   import { canSearchFiles } from '$lib/features/files/search-permissions';
-  import type { SortDirection, SortField } from '$lib/features/files/sorting';
   import { authStore } from '$lib/features/authentication/auth-state.svelte.ts';
   import { eventLog } from '$lib/features/diagnostics/event-log.svelte.ts';
   import { fileShortcutValidationStore } from '$lib/features/files/shortcut-state.svelte.ts';
@@ -44,12 +51,6 @@
   import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
   import { isReducedMotionEnabled } from '$lib/shared/appearance';
   import { shortIdentifier } from '$lib/shared/format/identifiers';
-  import { formatBytes, formatDate, formatError } from '$lib/shared/format/values';
-
-  const SERVER_SEARCH_PAGE_SIZE = 128;
-  const SEARCH_PREVIEW_PAGE_SIZE = 24;
-  const SEARCH_PREVIEW_DEBOUNCE_MS = 120;
-  const SEARCH_PREVIEW_SCROLL_THRESHOLD = 72;
 
   let recent = $state<RecentFileRecord[]>([]);
   let favorites = $state<FileRecord[]>([]);
@@ -60,6 +61,7 @@
 
   let preferredMode = $state<'search' | 'jump'>('search');
   let query = $state('');
+  let searchBoxFocused = $state(false);
   let previewDismissed = $state(false);
   let overviewElement = $state<HTMLDivElement | null>(null);
   let stageElement = $state<HTMLDivElement | null>(null);
@@ -67,53 +69,14 @@
   let panelsExitTop = $state<number | null>(null);
   let panelsCollapsed = $state(false);
   let boxInput = $state<HTMLInputElement | null>(null);
-  let searchDialogInput = $state<HTMLInputElement | null>(null);
+  let searchViewInput = $state<HTMLInputElement | null>(null);
   let jumping = $state(false);
 
   let searchDeniedByServer = $state(false);
   let previousPermissionSnapshotRevision = -1;
-  let searchRunId = 0;
-  let searchPreviewRunId = 0;
   let searchPreviewActiveIndex = $state(-1);
-  let searchPreviewDebounce: ReturnType<typeof setTimeout> | null = null;
   let panelsCollapseTimer: ReturnType<typeof setTimeout> | null = null;
   let wasPreviewActive = false;
-
-  let searchPreview = $state<{
-    query: string;
-    loading: boolean;
-    loadingMore: boolean;
-    results: SearchFilesResponse | null;
-    error: string | null;
-  }>({
-    query: '',
-    loading: false,
-    loadingMore: false,
-    results: null,
-    error: null,
-  });
-
-  let searchDialog = $state<{
-    open: boolean;
-    query: string;
-    resultQuery: string;
-    searchDocuments: boolean;
-    searchDirectories: boolean;
-    sortBy: SortField;
-    sortOrder: SortDirection;
-    loading: boolean;
-    results: SearchFilesResponse | null;
-  }>({
-    open: false,
-    query: '',
-    resultQuery: '',
-    searchDocuments: true,
-    searchDirectories: true,
-    sortBy: 'name',
-    sortOrder: 'asc',
-    loading: false,
-    results: null,
-  });
 
   const serverTitle = $derived(serverStateStore.serverName?.trim() || 'CFMS Server');
   const hasSearchPermission = $derived(canSearchFiles(authStore.permissions));
@@ -121,26 +84,37 @@
   const activeMode = $derived<'search' | 'jump'>(canUseServerSearch ? preferredMode : 'jump');
   const hasQuery = $derived(query.trim().length > 0);
   const previewActive = $derived(
-    activeMode === 'search' && canUseServerSearch && hasQuery && !previewDismissed,
+    activeMode === 'search'
+      && canUseServerSearch
+      && searchBoxFocused
+      && hasQuery
+      && !previewDismissed,
   );
 
-  const searchPreviewRows = $derived.by<SearchResultRow[]>(() => {
-    if (!searchPreview.results) return [];
-    return buildSearchResultRows(searchPreview.results);
+  const searchPreviewController = createSearchPreviewController({
+    isEnabled: () => canUseServerSearch && activeMode === 'search',
+    getQuery: () => query,
+    onPermissionDenied: () => {
+      searchDeniedByServer = true;
+      searchView.closeSearch();
+      notificationStore.warning($t('files.searchPermissionRequired'), 5000);
+    },
+  });
+  const searchPreview = $derived(searchPreviewController.state);
+
+  const searchView = createServerSearchController({
+    canSearch: () => canUseServerSearch,
+    onEmptyQuery: () => notificationStore.error($t('files.searchQueryRequired')),
+    onError: (err) => notificationStore.error(formatUserFacingError(err)),
+    onPermissionDenied: () => {
+      searchDeniedByServer = true;
+      notificationStore.warning($t('files.searchPermissionRequired'), 5000);
+    },
   });
 
-  function buildSearchResultRows(results: SearchFilesResponse): SearchResultRow[] {
-    return [
-      ...results.directories.map((directory) => ({
-        kind: 'directory' as const,
-        directory,
-      })),
-      ...results.documents.map((document) => ({
-        kind: 'document' as const,
-        document,
-      })),
-    ];
-  }
+  const searchPreviewRows = $derived.by<SearchResultRow[]>(() =>
+    toSearchResultRows(searchPreview.results),
+  );
 
   $effect(() => {
     const allowedBySnapshot = hasSearchPermission;
@@ -154,17 +128,8 @@
       previousPermissionSnapshotRevision = snapshotRevision;
 
       if (allowedBySnapshot && !deniedByServer) return;
-      clearSearchPreviewDebounce();
-      searchPreviewRunId += 1;
-      searchRunId += 1;
-      searchPreview = {
-        ...searchPreview,
-        loading: false,
-        loadingMore: false,
-        results: null,
-        error: null,
-      };
-      searchDialog = { ...searchDialog, open: false, loading: false };
+      searchPreviewController.resetAll();
+      searchView.closeSearch();
       searchPreviewActiveIndex = -1;
     });
   });
@@ -198,48 +163,49 @@
     }
   });
 
-  onMount(() => {
-    if (!stageElement || !overviewElement || typeof ResizeObserver === 'undefined') return;
+  $effect(() => {
+    const stage = stageElement;
+    const overview = overviewElement;
+    if (!stage || !overview || typeof ResizeObserver === 'undefined') return;
 
-    const scrollContainer = overviewElement.parentElement;
-    let previousOverviewHeight = overviewElement.clientHeight;
-    let previousStageTop = stageElement.getBoundingClientRect().top;
+    const scrollContainer = overview.parentElement;
+    let previousOverviewHeight = overview.clientHeight;
+    let previousStageTop = stage.getBoundingClientRect().top;
     let activeAnimation: Animation | null = null;
 
     const handleScroll = () => {
-      if (!stageElement || activeAnimation?.playState === 'running') return;
-      previousStageTop = stageElement.getBoundingClientRect().top;
+      if (activeAnimation?.playState === 'running') return;
+      previousStageTop = stage.getBoundingClientRect().top;
     };
 
     const syncStagePosition = () => {
-      if (!stageElement || !overviewElement) return;
-      const currentOverviewHeight = overviewElement.clientHeight;
+      const currentOverviewHeight = overview.clientHeight;
 
       if (
         isReducedMotionEnabled()
-        || typeof stageElement.animate !== 'function'
+        || typeof stage.animate !== 'function'
         || currentOverviewHeight !== previousOverviewHeight
       ) {
         previousOverviewHeight = currentOverviewHeight;
         activeAnimation?.cancel();
         activeAnimation = null;
-        previousStageTop = stageElement.getBoundingClientRect().top;
+        previousStageTop = stage.getBoundingClientRect().top;
         return;
       }
 
       const animationRunning = activeAnimation?.playState === 'running';
-      const visualTop = stageElement.getBoundingClientRect().top;
+      const visualTop = stage.getBoundingClientRect().top;
 
       activeAnimation?.cancel();
       activeAnimation = null;
 
-      const layoutTop = stageElement.getBoundingClientRect().top;
+      const layoutTop = stage.getBoundingClientRect().top;
       const delta = (animationRunning ? visualTop : previousStageTop) - layoutTop;
       previousStageTop = layoutTop;
 
       if (Math.abs(delta) < 0.5) return;
 
-      activeAnimation = stageElement.animate(
+      activeAnimation = stage.animate(
         [
           { transform: `translate3d(0, ${delta}px, 0)` },
           { transform: 'translate3d(0, 0, 0)' },
@@ -259,8 +225,8 @@
     };
 
     const observer = new ResizeObserver(syncStagePosition);
-    observer.observe(stageElement);
-    observer.observe(overviewElement);
+    observer.observe(stage);
+    observer.observe(overview);
     scrollContainer?.addEventListener('scroll', handleScroll, { passive: true });
 
     return () => {
@@ -288,30 +254,13 @@
   });
 
   onDestroy(() => {
-    clearSearchPreviewDebounce();
     if (panelsCollapseTimer !== null) {
       clearTimeout(panelsCollapseTimer);
       panelsCollapseTimer = null;
     }
-    searchPreviewRunId += 1;
-    searchRunId += 1;
+    searchPreviewController.dispose();
+    searchView.cancel();
   });
-
-  function clearSearchPreviewDebounce() {
-    if (searchPreviewDebounce !== null) {
-      clearTimeout(searchPreviewDebounce);
-      searchPreviewDebounce = null;
-    }
-  }
-
-  function resetSearchPreviewResults() {
-    searchPreviewRunId += 1;
-    searchPreview.query = '';
-    searchPreview.results = null;
-    searchPreview.error = null;
-    searchPreview.loadingMore = false;
-    searchPreviewActiveIndex = -1;
-  }
 
   function toggleMode() {
     if (!canUseServerSearch) {
@@ -328,15 +277,20 @@
         scheduleSearchPreview(true);
       }
     } else {
-      clearSearchPreviewDebounce();
-      searchPreview.loading = false;
-      searchPreview.loadingMore = false;
+      searchPreviewController.stopLoading();
     }
     boxInput?.focus({ preventScroll: true });
   }
 
-  function handleBoxFocus() {
-    if (activeMode === 'search' && canUseServerSearch && query.trim().length > 0 && previewDismissed) {
+  function handleSearchBoxFocusIn() {
+    const wasFocused = searchBoxFocused;
+    searchBoxFocused = true;
+    if (
+      !wasFocused
+      && activeMode === 'search'
+      && canUseServerSearch
+      && query.trim().length > 0
+    ) {
       previewDismissed = false;
       if (!searchPreview.results || searchPreview.query !== query.trim()) {
         scheduleSearchPreview(true);
@@ -344,14 +298,21 @@
     }
   }
 
+  function handleSearchBoxFocusOut(event: FocusEvent) {
+    const container = event.currentTarget as HTMLElement;
+    const nextTarget = event.relatedTarget as Node | null;
+    if (nextTarget && container.contains(nextTarget)) return;
+    searchBoxFocused = false;
+    searchPreviewActiveIndex = -1;
+  }
+
   function handleBoxInput() {
     previewDismissed = false;
     searchPreviewActiveIndex = -1;
     if (activeMode !== 'search' || !canUseServerSearch) return;
     if (!query.trim()) {
-      clearSearchPreviewDebounce();
-      resetSearchPreviewResults();
-      searchPreview.loading = false;
+      searchPreviewController.clearDebounce();
+      searchPreviewController.resetResults(true);
       return;
     }
     scheduleSearchPreview();
@@ -391,259 +352,65 @@
       }
 
       if (event.key === 'Enter' && previewActive && searchPreviewActiveIndex >= 0) {
-        event.preventDefault();
         const row = searchPreviewRows[searchPreviewActiveIndex];
-        if (row.kind === 'directory') void navigateToSearchDirectory(row.directory);
-        else void navigateToSearchDocument(row.document);
-        return;
+        if (row) {
+          event.preventDefault();
+          if (row.kind === 'directory') void navigateToSearchDirectory(row.directory);
+          else void navigateToSearchDocument(row.document);
+          return;
+        }
       }
     }
   }
 
   function scheduleSearchPreview(immediate = false) {
-    if (!canUseServerSearch || activeMode !== 'search') return;
-    const hadSettledResults = searchPreview.results !== null;
-    const hadPendingPreview =
-      searchPreview.loading || searchPreview.loadingMore || searchPreviewDebounce !== null;
-    clearSearchPreviewDebounce();
-
-    const trimmed = query.trim();
-    if (!trimmed) {
-      resetSearchPreviewResults();
-      searchPreview.loading = false;
-      return;
-    }
-
-    const runId = ++searchPreviewRunId;
-    const shouldLoadImmediately = immediate || (!hadSettledResults && !hadPendingPreview);
-    searchPreview.error = null;
-    searchPreview.loading = shouldLoadImmediately ? true : !hadSettledResults;
-    searchPreview.loadingMore = false;
-
-    const load = () => {
-      searchPreviewDebounce = null;
-      void loadSearchPreviewPage({ cursor: null, reset: true, runId });
-    };
-
-    if (shouldLoadImmediately) {
-      load();
-    } else {
-      searchPreviewDebounce = setTimeout(load, SEARCH_PREVIEW_DEBOUNCE_MS);
-    }
-  }
-
-  async function loadSearchPreviewPage({
-    cursor,
-    reset,
-    runId,
-  }: {
-    cursor: string | null;
-    reset: boolean;
-    runId: number;
-  }) {
-    if (!canUseServerSearch) return;
-    const trimmed = query.trim();
-    if (!trimmed) {
-      searchPreview.loading = false;
-      searchPreview.loadingMore = false;
-      return;
-    }
-
-    if (reset) {
-      searchPreview.loading = true;
-      searchPreview.loadingMore = false;
-    } else {
-      searchPreview.loadingMore = true;
-    }
-
-    try {
-      const page = await searchFiles(trimmed, {
-        pageSize: SEARCH_PREVIEW_PAGE_SIZE,
-        cursor,
-        sortBy: 'name',
-        sortOrder: 'asc',
-        searchDocuments: true,
-        searchDirectories: true,
-      });
-      if (runId !== searchPreviewRunId) return;
-
-      searchPreview.query = trimmed;
-      searchPreview.results =
-        reset || !searchPreview.results
-          ? page
-          : mergeSearchResults(searchPreview.results, page);
-      searchPreview.loading = false;
-      searchPreview.loadingMore = false;
-      searchPreview.error = null;
-    } catch (e) {
-      if (runId !== searchPreviewRunId) return;
-      searchPreview.loading = false;
-      searchPreview.loadingMore = false;
-      if (handleSearchPermissionError(e)) return;
-      searchPreview.error = formatError(e);
-    }
+    searchPreviewController.schedule(immediate);
   }
 
   function loadMoreSearchPreview() {
-    if (!canUseServerSearch) return;
-    const results = searchPreview.results;
-    if (
-      !results?.has_more
-      || !results.next_cursor
-      || query.trim() !== searchPreview.query
-      || searchPreview.loading
-      || searchPreview.loadingMore
-    ) {
-      return;
-    }
-
-    const runId = ++searchPreviewRunId;
-    void loadSearchPreviewPage({ cursor: results.next_cursor, reset: false, runId });
+    searchPreviewController.loadMore();
   }
 
   function handleSearchPreviewScroll(event: Event) {
-    const target = event.currentTarget as HTMLElement;
-    const distanceToBottom = target.scrollHeight - target.scrollTop - target.clientHeight;
-    if (distanceToBottom <= SEARCH_PREVIEW_SCROLL_THRESHOLD) {
-      loadMoreSearchPreview();
-    }
+    searchPreviewController.handleScroll(event);
   }
 
-  function searchResultDate(row: SearchResultRow) {
-    return row.kind === 'directory'
-      ? formatDate(row.directory.created_time)
-      : formatDate(row.document.last_modified ?? null);
-  }
-
-  function handleSearchPermissionError(searchError: unknown): boolean {
-    if (serverErrorStatus(searchError) !== 403) return false;
-    searchDeniedByServer = true;
-    closeSearchDialog();
-    notificationStore.warning($t('files.searchPermissionRequired'), 5000);
-    return true;
-  }
-
-  function searchSortByParam(field: SortField) {
-    return field === 'modified' ? 'last_modified' : field;
-  }
-
-  function emptySearchResults(): SearchFilesResponse {
-    return {
-      documents: [],
-      directories: [],
-      total_count: 0,
-      page_size: SERVER_SEARCH_PAGE_SIZE,
-      next_cursor: null,
-      has_more: false,
-    };
-  }
-
-  function mergeSearchResults(
-    previous: SearchFilesResponse,
-    page: SearchFilesResponse,
-  ): SearchFilesResponse {
-    return {
-      ...page,
-      documents: [...previous.documents, ...page.documents],
-      directories: [...previous.directories, ...page.directories],
-      total_count: previous.total_count + page.total_count,
-    };
-  }
-
-  function openSearchDialog(runImmediately = false) {
+  function openSearchView(runImmediately = false) {
     if (!canUseServerSearch) return;
     const initialQuery = query.trim() ? query.trim() : searchPreview.query;
-    searchDialog.open = true;
-    searchDialog.query = initialQuery;
-    searchDialog.resultQuery = '';
-    searchDialog.searchDocuments = true;
-    searchDialog.searchDirectories = true;
-    searchDialog.sortBy = 'name';
-    searchDialog.sortOrder = 'asc';
-    searchDialog.loading = false;
-    searchDialog.results = null;
+    searchBoxFocused = false;
+    searchPreviewActiveIndex = -1;
+    searchView.openSearch({
+      query: initialQuery,
+      filter: 'all',
+      sortBy: 'name',
+      sortOrder: 'asc',
+      runImmediately,
+    });
+  }
 
-    if (runImmediately && initialQuery) {
-      void runServerSearch();
+  function closeSearchView(restoreFocus = true) {
+    searchView.closeSearch();
+    if (restoreFocus) {
+      void tick().then(() => boxInput?.focus({ preventScroll: true }));
     }
   }
 
-  function closeSearchDialog() {
-    searchRunId += 1;
-    searchDialog = { ...searchDialog, open: false, loading: false };
-  }
-
-  function setSearchDialogSort(field: SortField) {
-    if (searchDialog.sortBy === field) return;
-    searchDialog.sortBy = field;
-    rerunSearchDialogIfReady();
-  }
-
-  function toggleSearchDialogSortOrder() {
-    searchDialog.sortOrder = searchDialog.sortOrder === 'asc' ? 'desc' : 'asc';
-    rerunSearchDialogIfReady();
-  }
-
-  function rerunSearchDialogIfReady() {
-    if (!searchDialog.query.trim()) return;
-    if (!searchDialog.searchDocuments && !searchDialog.searchDirectories) return;
-    void runServerSearch();
-  }
-
-  async function runServerSearch() {
-    if (!canUseServerSearch) return;
-    const trimmed = searchDialog.query.trim();
-    if (!trimmed) {
-      notificationStore.error($t('files.searchQueryRequired'));
-      return;
+  async function navigateToSearchParentDirectory(parentId: string, parentName?: string) {
+    closeSearchView(false);
+    const parent = normalizeDirectoryId(parentId);
+    const params = new URLSearchParams({
+      folder: parent ?? ROOT_DIRECTORY_ID,
+    });
+    const label = parentName?.trim();
+    if (parent !== null && label) {
+      params.set('name', label);
     }
-    if (!searchDialog.searchDocuments && !searchDialog.searchDirectories) {
-      notificationStore.error($t('files.searchTypeRequired'));
-      return;
-    }
-
-    const runId = ++searchRunId;
-    const searchDocuments = searchDialog.searchDocuments;
-    const searchDirectories = searchDialog.searchDirectories;
-    const sortBy = searchSortByParam(searchDialog.sortBy);
-    const sortOrder = searchDialog.sortOrder;
-    let cursor: string | null = null;
-    let combined = emptySearchResults();
-
-    searchDialog = { ...searchDialog, resultQuery: trimmed, loading: true, results: null };
-    try {
-      while (true) {
-        const results = await searchFiles(trimmed, {
-          pageSize: SERVER_SEARCH_PAGE_SIZE,
-          cursor,
-          sortBy,
-          sortOrder,
-          searchDocuments,
-          searchDirectories,
-        });
-        if (runId !== searchRunId) return;
-
-        combined = mergeSearchResults(combined, results);
-        searchDialog = { ...searchDialog, results: combined, loading: results.has_more };
-
-        if (!results.has_more) break;
-        cursor = results.next_cursor;
-        if (!cursor) {
-          throw new Error('Server reported more search results without a cursor.');
-        }
-      }
-
-      searchDialog = { ...searchDialog, loading: false, results: combined };
-    } catch (e) {
-      if (runId !== searchRunId) return;
-      searchDialog = { ...searchDialog, loading: false };
-      if (handleSearchPermissionError(e)) return;
-      notificationStore.error(formatError(e));
-    }
+    await goto(`/home/files?${params.toString()}`);
   }
 
   async function navigateToSearchDirectory(directory: SearchDirectoryEntry) {
-    closeSearchDialog();
+    closeSearchView(false);
     recent = await rememberVisit(currentFilePreferenceScope(), directoryToRecord(directory, null));
     const params = new URLSearchParams({
       folder: directory.id,
@@ -653,7 +420,7 @@
   }
 
   async function navigateToSearchDocument(document: SearchDocumentEntry) {
-    closeSearchDialog();
+    closeSearchView(false);
     const parent = normalizeDirectoryId(document.parent_id);
     const docName = document.name ?? document.title ?? '';
     const params = new URLSearchParams({
@@ -667,7 +434,7 @@
     event.preventDefault();
     if (!hasQuery) return;
     if (activeMode === 'search') {
-      openSearchDialog(true);
+      openSearchView(true);
       return;
     }
     await handleJumpSubmit();
@@ -771,9 +538,12 @@
   }
 
   function isUnavailableError(err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
+    const status = serverErrorStatus(err);
+    const message = formatUserFacingError(err);
     return (
-      /Server returned\s+(403|404|410)\b/i.test(message)
+      status === 403
+      || status === 404
+      || status === 410
       || /not found|no longer exists|does not exist|access denied/i.test(message)
     );
   }
@@ -790,6 +560,28 @@
   }
 </script>
 
+{#if searchView.open}
+  <ServerSearchView
+    bind:query={searchView.query}
+    bind:inputElement={searchViewInput}
+    resultQuery={searchView.resultQuery}
+    filter={searchView.filter}
+    sortBy={searchView.sortBy}
+    sortOrder={searchView.sortOrder}
+    loading={searchView.loading}
+    results={searchView.results}
+    parentDirectoryResolutions={searchView.parentDirectoryResolutions}
+    onClose={() => closeSearchView(true)}
+    onSubmit={searchView.runSearch}
+    onFilterChange={searchView.setFilter}
+    onSelectSort={searchView.selectSort}
+    onSelectParentDirectory={navigateToSearchParentDirectory}
+    onSelectDirectory={navigateToSearchDirectory}
+    onSelectDocument={navigateToSearchDocument}
+    onObserveParentDirectory={searchView.observeParentDirectory}
+    onParentDirectoryRevealed={searchView.markParentDirectoryRevealed}
+  />
+{:else}
 <div
   class="workspace-page home-overview"
   class:home-overview--preview={previewActive}
@@ -804,6 +596,8 @@
           class="home-search-card cfms-field-surface"
           class:home-search-card--expanded={previewActive}
           data-search-box
+          onfocusin={handleSearchBoxFocusIn}
+          onfocusout={handleSearchBoxFocusOut}
         >
           <form class="home-search-row" onsubmit={handleBoxSubmit}>
             <button
@@ -825,7 +619,6 @@
               bind:this={boxInput}
               placeholder={activeMode === 'search' ? $t('files.searchPlaceholder') : $t('home.jumpPlaceholder')}
               aria-label={activeMode === 'search' ? $t('files.searchPlaceholder') : $t('home.jumpPlaceholder')}
-              onfocus={handleBoxFocus}
               oninput={handleBoxInput}
               onkeydown={handleBoxKeydown}
               role={activeMode === 'search' ? 'combobox' : undefined}
@@ -852,75 +645,21 @@
           </form>
 
           {#if previewActive}
-            <div
+            <SearchPreviewList
               id="home-search-preview-list"
-              class="home-search-preview-list"
-              role="listbox"
-              aria-label={$t('files.searchPreviewResults')}
-              onscroll={handleSearchPreviewScroll}
-            >
-              {#if searchPreview.error}
-                <p class="home-search-preview-status home-search-preview-status--error">
-                  {searchPreview.error}
-                </p>
-              {:else if searchPreview.results && searchPreviewRows.length === 0 && !searchPreview.loading}
-                <p class="home-search-preview-status">
-                  {$t('files.searchNoResults', { values: { query: searchPreview.query } })}
-                </p>
-              {:else if searchPreviewRows.length > 0}
-                {#each searchPreviewRows as row, index (row.kind === 'directory' ? `dir:${row.directory.id}` : `doc:${row.document.id}`)}
-                  <button
-                    id={`home-search-preview-option-${index}`}
-                    type="button"
-                    class="home-search-preview-row"
-                    class:home-search-preview-row--active={searchPreviewActiveIndex === index}
-                    class:home-search-preview-row--last={index === searchPreviewRows.length - 1 && !searchPreview.loadingMore}
-                    role="option"
-                    aria-selected={searchPreviewActiveIndex === index}
-                    tabindex="-1"
-                    onmouseenter={() => (searchPreviewActiveIndex = index)}
-                    onclick={() =>
-                      row.kind === 'directory'
-                        ? navigateToSearchDirectory(row.directory)
-                        : navigateToSearchDocument(row.document)}
-                  >
-                    <span
-                      class="home-search-preview-icon"
-                      class:home-search-preview-icon--directory={row.kind === 'directory'}
-                    >
-                      <Icon name={row.kind === 'directory' ? 'folder' : 'filePresent'} size="20px" />
-                    </span>
-                    <span class="home-search-preview-main">
-                      <span
-                        class="home-search-preview-title"
-                        class:home-search-preview-title--directory={row.kind === 'directory'}
-                      >
-                        {row.kind === 'directory'
-                          ? row.directory.name
-                          : (row.document.name ?? row.document.title)}
-                      </span>
-                      <span class="home-search-preview-meta">
-                        {row.kind === 'directory'
-                          ? $t('files.searchDirectories')
-                          : formatBytes(row.document.size)}
-                      </span>
-                    </span>
-                    <span class="home-search-preview-date">{searchResultDate(row)}</span>
-                  </button>
-                {/each}
-                {#if searchPreview.loadingMore}
-                  <div class="home-search-preview-loading-more">
-                    <ProgressRing size={15} strokeWidth={2.4} label={$t('common.loadingEllipsis')} />
-                    <span>{$t('common.loadingEllipsis')}</span>
-                  </div>
-                {/if}
-              {:else if searchPreview.loading}
-                <div class="home-search-preview-status home-search-preview-loading">
-                  <ProgressRing size={18} strokeWidth={2.5} label={$t('common.loadingEllipsis')} />
-                  <span>{$t('common.loadingEllipsis')}</span>
-                </div>
-              {/if}
-            </div>
+              optionIdPrefix="home-search-preview-option"
+              rows={searchPreviewRows}
+              query={searchPreview.query}
+              loading={searchPreview.loading}
+              loadingMore={searchPreview.loadingMore}
+              error={searchPreview.error}
+              activeIndex={searchPreviewActiveIndex}
+              borderTop
+              animateExpand
+              onSelectDirectory={navigateToSearchDirectory}
+              onSelectDocument={navigateToSearchDocument}
+              onScroll={handleSearchPreviewScroll}
+            />
           {/if}
         </div>
       </div>
@@ -977,25 +716,7 @@
 
   <FileCheckHistoryPanel accountName={authStore.username ?? ''} />
 </div>
-
-<ServerSearchDialog
-  open={searchDialog.open}
-  bind:query={searchDialog.query}
-  bind:inputElement={searchDialogInput}
-  resultQuery={searchDialog.resultQuery}
-  bind:searchDocuments={searchDialog.searchDocuments}
-  bind:searchDirectories={searchDialog.searchDirectories}
-  sortBy={searchDialog.sortBy}
-  sortOrder={searchDialog.sortOrder}
-  loading={searchDialog.loading}
-  results={searchDialog.results}
-  onClose={closeSearchDialog}
-  onSubmit={runServerSearch}
-  onSortField={setSearchDialogSort}
-  onToggleSortOrder={toggleSearchDialogSortOrder}
-  onSelectDirectory={navigateToSearchDirectory}
-  onSelectDocument={navigateToSearchDocument}
-/>
+{/if}
 
 <style>
   .home-overview {
@@ -1129,127 +850,6 @@
     opacity: 1;
   }
 
-  .home-search-preview-list {
-    max-height: min(364px, 52vh);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    border-top: 1px solid var(--colorNeutralStroke2);
-    animation: home-preview-expand var(--motion-duration-medium1)
-      var(--motion-easing-emphasized-decelerate) both;
-  }
-
-  @keyframes home-preview-expand {
-    from {
-      opacity: 0;
-      transform: translate3d(0, -6px, 0);
-    }
-    to {
-      opacity: 1;
-      transform: translate3d(0, 0, 0);
-    }
-  }
-
-  .home-search-preview-row {
-    display: grid;
-    width: 100%;
-    min-height: 52px;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 12px;
-    border: 0;
-    border-bottom: 1px solid var(--colorNeutralStroke2);
-    padding: 8px 16px;
-    color: var(--colorNeutralForeground1);
-    background: transparent;
-    text-align: left;
-    transition: background-color var(--durationFaster) var(--curveEasyEase);
-  }
-
-  .home-search-preview-row:hover,
-  .home-search-preview-row--active {
-    background: var(--colorNeutralBackground1Hover);
-  }
-
-  .home-search-preview-row:active {
-    background: var(--colorNeutralBackground1Pressed);
-  }
-
-  .home-search-preview-row--last {
-    border-bottom: 0;
-  }
-
-  .home-search-preview-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--colorNeutralForeground3);
-  }
-
-  .home-search-preview-icon--directory {
-    color: var(--colorBrandForeground1);
-  }
-
-  .home-search-preview-main {
-    display: grid;
-    min-width: 0;
-    gap: 2px;
-  }
-
-  .home-search-preview-title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--colorNeutralForeground1);
-    font: 500 14px/20px var(--fontFamilyBase);
-  }
-
-  .home-search-preview-title--directory {
-    color: var(--colorBrandForeground1);
-  }
-
-  .home-search-preview-meta {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--colorNeutralForeground3);
-    font: 400 12px/16px var(--fontFamilyBase);
-  }
-
-  .home-search-preview-date {
-    color: var(--colorNeutralForeground3);
-    font: 400 12px/16px var(--fontFamilyBase);
-    white-space: nowrap;
-  }
-
-  .home-search-preview-status {
-    margin: 0;
-    padding: 1.75rem 1rem;
-    color: var(--colorNeutralForeground3);
-    font: 400 14px/20px var(--fontFamilyBase);
-    text-align: center;
-  }
-
-  .home-search-preview-status--error {
-    color: var(--colorStatusDangerForeground1);
-  }
-
-  .home-search-preview-loading {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-  }
-
-  .home-search-preview-loading-more {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding: 10px 16px;
-    color: var(--colorNeutralForeground3);
-    font: 400 12px/16px var(--fontFamilyBase);
-  }
-
   .home-panels {
     display: grid;
     width: 100%;
@@ -1314,11 +914,6 @@
     [data-search-box]:has([data-focus-ring='delegated']:focus) {
       outline: 2px solid Highlight;
       outline-offset: -2px;
-    }
-    .home-search-preview-row:hover,
-    .home-search-preview-row--active {
-      color: HighlightText;
-      background: Highlight;
     }
   }
 </style>

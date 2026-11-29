@@ -1,6 +1,5 @@
 import { _ as t } from 'svelte-i18n';
 import { onMount, tick, untrack } from 'svelte';
-import { MediaQuery } from 'svelte/reactivity';
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import { listen, type UnlistenFn } from '$lib/shared/platform/native-events';
@@ -31,14 +30,10 @@ import {
   setCurrentRevision,
   setDocumentTags,
   setNodeDacl,
-  searchFiles,
   uploadNewRevision,
   type ListDirectoryResponse,
   type DirectoryFileConflictResolution,
   type RevisionEntry,
-  type SearchDirectoryEntry,
-  type SearchDocumentEntry,
-  type SearchFilesResponse,
   type ServerCaclDiagnostic,
   type UploadConflictStrategy,
   type UploadRevisionProgressEvent,
@@ -51,7 +46,6 @@ import { batchRulesSessionProblem, type BatchRulesIdentity, type BatchRulesTarge
 import { accessRulesTemplateKey } from '$lib/features/access/access-rules-edit';
 
 import { type FileTableDragItems, type FileTableRow, type FileTableViewportAnchor } from '$lib/features/files/FileTable.svelte';
-import type { CaclDraftState } from '$lib/features/access/AccessRulesManager.svelte';
 import type { ContextMenuItem } from '$lib/shared/ui/context-menu';
 import { dialogStore } from '$lib/shared/ui/dialogs.svelte.ts';
 import { pickDirectory, type SelectedDirectory } from '$lib/shared/platform/directory-picker';
@@ -68,9 +62,9 @@ import {
 import {
   formatBytes,
   formatDate,
-  formatError,
   isPickerCancel,
 } from '$lib/shared/format/values';
+import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
 import { graphWidth, buildRevisionRows } from '$lib/features/files/revision-graph';
 import {
   fileManagerNavigationStore,
@@ -86,14 +80,22 @@ import { DIRECTORY_PAGE_SIZE } from '$lib/features/files/progressive-listing';
 import { DirectoryLoadController, DirectoryRequestTimeoutError } from '$lib/features/files/directory-load-controller';
 import { DirectoryRefreshController } from '$lib/features/files/directory-refresh-controller';
 import { canSearchFiles } from '$lib/features/files/search-permissions';
-import { isAccessDeniedError, serverAvailability, serverErrorStatus } from '$lib/api/server-errors';
+import {
+  toSearchResultRows,
+  type SearchResultRow,
+} from '$lib/features/files/search-grouping';
+import {
+  createSearchPreviewController,
+} from '$lib/features/files/search-preview-controller.svelte.ts';
+import {
+  createServerSearchController,
+} from '$lib/features/files/server-search-controller.svelte.ts';
+import { isAccessDeniedError, serverErrorStatus } from '$lib/api/server-errors';
 import {
   FILE_SHORTCUTS,
-  fileManagerShortcutFor,
   isFindShortcut,
   registerKeyboardCommands,
   keyboardMenuAnchor,
-  type FileManagerShortcut,
 } from '$lib/shared/ui/keyboard';
 import { isAndroidTreeUri, uploadDisplayName } from '$lib/shared/platform/upload-names';
 import {
@@ -134,9 +136,7 @@ import {
 import { startDirectoryDownload } from '$lib/features/transfers/directory-download-controller';
 import { fromStore } from 'svelte/store';
 
-export type SearchResultRow =
-  | { kind: 'directory'; directory: SearchDirectoryEntry }
-  | { kind: 'document'; document: SearchDocumentEntry };
+export type { SearchResultRow };
 
 export type PendingUploadConflict = UploadCandidate & {
   directoryPath?: string;
@@ -165,14 +165,6 @@ export type FileListIndex = {
 /** Per-view workflow; reusable business rules live in features. */
 export function createFileWorkspace() {
   const translator = fromStore(t);
-
-  const SERVER_SEARCH_PAGE_SIZE = 128;
-
-  const SEARCH_PREVIEW_PAGE_SIZE = 24;
-
-  const SEARCH_PREVIEW_DEBOUNCE_MS = 120;
-
-  const SEARCH_PREVIEW_SCROLL_THRESHOLD = 72;
 
   const SORT_FIELDS: SortField[] = ['name', 'modified', 'size'];
 
@@ -215,15 +207,17 @@ export function createFileWorkspace() {
 
   let searchInput = $state<HTMLInputElement | null>(null);
 
-  let searchDialogInput = $state<HTMLInputElement | null>(null);
-
-  const searchCoarsePointer = new MediaQuery('(pointer: coarse)', false);
-
-  const searchRowHeight = $derived(searchCoarsePointer.current ? 48 : 40);
+  let searchViewInput = $state<HTMLInputElement | null>(null);
 
   let searchPreviewRoot = $state<HTMLDivElement | null>(null);
 
   let searchPreviewPanelStyle = $state('');
+
+  let searchPreviewListMaxHeight = $state('min(364px, 52vh)');
+
+  let searchBoxFocused = $state(false);
+
+  let searchPreviewDismissed = $state(false);
 
   let navigationRootId = $state<string | null>(null);
 
@@ -381,13 +375,7 @@ export function createFileWorkspace() {
     tags: string[];
   } | null>(null);
 
-  let searchRunId = 0;
-
-  let searchPreviewRunId = 0;
-
   let searchPreviewActiveIndex = $state(-1);
-
-  let searchPreviewDebounce: ReturnType<typeof setTimeout> | null = null;
 
   let searchPreviewPositionFrame: number | null = null;
 
@@ -412,52 +400,6 @@ export function createFileWorkspace() {
   let lastDropBatchSignature = '';
 
   let lastDropBatchAt = 0;
-
-  let searchDialog = $state<{
-    open: boolean;
-    query: string;
-    resultQuery: string;
-    searchDocuments: boolean;
-    searchDirectories: boolean;
-    sortBy: SortField;
-    sortOrder: SortDirection;
-    loading: boolean;
-    results: SearchFilesResponse | null;
-  }>({
-    open: false,
-    query: '',
-    resultQuery: '',
-    searchDocuments: true,
-    searchDirectories: true,
-    sortBy: 'name',
-    sortOrder: 'asc',
-    loading: false,
-    results: null,
-  });
-
-  let searchPreview = $state<{
-    open: boolean;
-    query: string;
-    searchDocuments: boolean;
-    searchDirectories: boolean;
-    sortBy: SortField;
-    sortOrder: SortDirection;
-    loading: boolean;
-    loadingMore: boolean;
-    results: SearchFilesResponse | null;
-    error: string | null;
-  }>({
-    open: false,
-    query: '',
-    searchDocuments: true,
-    searchDirectories: true,
-    sortBy: 'name',
-    sortOrder: 'asc',
-    loading: false,
-    loadingMore: false,
-    results: null,
-    error: null,
-  });
 
   let navHistory = $state<Array<{ label: string; id: string }>>([]);
 
@@ -542,18 +484,6 @@ export function createFileWorkspace() {
     revisionRows.reduce((width, row) => Math.max(width, graphWidth(row)), 40),
   );
 
-  const searchResultRows = $derived.by<SearchResultRow[]>(() => {
-    if (!searchDialog.results) return [];
-
-    return buildSearchResultRows(searchDialog.results);
-  });
-
-  const searchPreviewRows = $derived.by<SearchResultRow[]>(() => {
-    if (!searchPreview.results) return [];
-
-    return buildSearchResultRows(searchPreview.results);
-  });
-
   const searchPreviewHasQuery = $derived(searchQuery.trim().length > 0);
 
   const directorySearchPlaceholder = $derived(
@@ -564,32 +494,43 @@ export function createFileWorkspace() {
 
   const canUseServerSearch = $derived(hasSearchPermission && !searchDeniedByServer);
 
-  const searchPreviewCanSearch = $derived(
+  const searchPreviewController = createSearchPreviewController({
+    isEnabled: () => canUseServerSearch,
+    getQuery: () => searchQuery,
+    onDisabled: () => closeSearchPreview(),
+    onPermissionDenied: () => {
+      searchDeniedByServer = true;
+      closeSearchPreview();
+      closeSearchView(false);
+      notificationStore.warning(translator.current('files.searchPermissionRequired'), 5000);
+    },
+  });
+
+  const searchPreviewRows = $derived.by<SearchResultRow[]>(() =>
+    toSearchResultRows(searchPreviewController.state.results),
+  );
+
+  const searchView = createServerSearchController({
+    canSearch: () => canUseServerSearch,
+    onEmptyQuery: () => {
+      error = translator.current('files.searchQueryRequired');
+    },
+    onError: (err) => {
+      error = formatUserFacingError(err);
+    },
+    onPermissionDenied: () => {
+      searchDeniedByServer = true;
+      closeSearchPreview();
+      notificationStore.warning(translator.current('files.searchPermissionRequired'), 5000);
+    },
+  });
+
+  const searchPreviewOpen = $derived(
     canUseServerSearch
+    && searchBoxFocused
     && searchPreviewHasQuery
-    && (searchPreview.searchDocuments || searchPreview.searchDirectories),
+    && !searchPreviewDismissed,
   );
-
-  const searchPreviewResetKey = $derived(
-    `${searchPreview.query}:${searchPreview.sortBy}:${searchPreview.sortOrder}:${searchPreview.searchDocuments}:${searchPreview.searchDirectories}`,
-  );
-
-  const searchDialogResetKey = $derived(
-    `${searchDialog.resultQuery}:${searchDialog.sortBy}:${searchDialog.sortOrder}:${searchDialog.searchDocuments}:${searchDialog.searchDirectories}`,
-  );
-
-  function buildSearchResultRows(results: SearchFilesResponse): SearchResultRow[] {
-    return [
-      ...results.directories.map((directory) => ({
-        kind: 'directory' as const,
-        directory,
-      })),
-      ...results.documents.map((document) => ({
-        kind: 'document' as const,
-        document,
-      })),
-    ];
-  }
 
   const uploadActiveCount = $derived(uploadStore.activeTasks.length);
 
@@ -668,7 +609,7 @@ export function createFileWorkspace() {
         if (task.file_id) ids.add(task.file_id);
       }
     } catch (cause) {
-      failures.push(formatError(cause));
+      failures.push(formatUserFacingError(cause));
     }
 
     if (currentDocuments.length > 0) {
@@ -678,7 +619,7 @@ export function createFileWorkspace() {
           else if (state.existsLocally) diverged.add(state.doc.id);
         }
       } catch (cause) {
-        failures.push(formatError(cause));
+        failures.push(formatUserFacingError(cause));
       }
     }
 
@@ -746,20 +687,22 @@ export function createFileWorkspace() {
       previousPermissionSnapshotRevision = snapshotRevision;
 
       if (allowedBySnapshot && !deniedByServer) return;
-      clearSearchPreviewDebounce();
       clearSearchPreviewPanelPosition();
-      searchPreviewRunId += 1;
-      searchRunId += 1;
-      searchPreview = {
-        ...searchPreview,
-        open: false,
-        loading: false,
-        loadingMore: false,
-        results: null,
-      };
-      searchDialog = { ...searchDialog, open: false, loading: false };
+      searchView.cancel();
+      searchView.closeSearch();
+      searchBoxFocused = false;
+      searchPreviewDismissed = false;
+      searchPreviewController.resetAll();
       searchPreviewActiveIndex = -1;
     });
+  });
+
+  $effect(() => {
+    if (searchPreviewOpen) {
+      queueSearchPreviewPanelPosition();
+    } else {
+      clearSearchPreviewPanelPosition();
+    }
   });
 
   $effect(() => {
@@ -1001,7 +944,7 @@ export function createFileWorkspace() {
       return;
     }
     directoryNextCursor = result.cursor;
-    directoryLoadError = formatError(result.error);
+    directoryLoadError = formatUserFacingError(result.error);
     directoryLoadPhase = 'partial-error';
     directorySorter?.resort(generation, sortRevision, sortField, sortDirection);
   }
@@ -1023,7 +966,7 @@ export function createFileWorkspace() {
   function formatDirectoryLoadError(loadError: unknown) {
     return loadError instanceof DirectoryRequestTimeoutError
       ? translator.current('workspace.directoryRequestTimedOut')
-      : formatError(loadError);
+      : formatUserFacingError(loadError);
   }
 
   function showDirectoryAccessDenied(
@@ -1686,7 +1629,7 @@ export function createFileWorkspace() {
       if (isAccessDeniedError(cause)) {
         documentAccessDenied = { name: doc.title, id: doc.id, accessedAt: Date.now() };
       } else {
-        error = formatError(cause);
+        error = formatUserFacingError(cause);
       }
     }
   }
@@ -1770,7 +1713,7 @@ export function createFileWorkspace() {
         if (isAccessDeniedError(cause)) {
           documentAccessDenied = { name: doc.title, id: doc.id, accessedAt: Date.now() };
         } else {
-          error = formatError(cause);
+          error = formatUserFacingError(cause);
         }
         return 'failed';
       }
@@ -1858,7 +1801,7 @@ export function createFileWorkspace() {
       if (isAccessDeniedError(cause)) {
         documentAccessDenied = { name: doc.title, id: doc.id, accessedAt: Date.now() };
       } else {
-        error = formatError(cause);
+        error = formatUserFacingError(cause);
       }
     }
   }
@@ -1869,7 +1812,7 @@ export function createFileWorkspace() {
     try {
       await cancelDownload(taskId);
     } catch (cause) {
-      error = formatError(cause);
+      error = formatUserFacingError(cause);
     }
   }
 
@@ -1879,7 +1822,7 @@ export function createFileWorkspace() {
     try {
       await cancelDownload(task.task_id);
     } catch (cause) {
-      error = formatError(cause);
+      error = formatUserFacingError(cause);
     }
   }
 
@@ -1966,15 +1909,14 @@ export function createFileWorkspace() {
     }
   }
 
-  function handleFilePageShortcut(event: KeyboardEvent) {
-    const target = event.target;
-    if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
-    if (hasBlockingFilesDialog()) return;
-    const shortcut = fileManagerShortcutFor(event);
-    if (!shortcut) return;
-
-    executeFileManagerShortcut(shortcut, event);
-  }
+  type FileManagerShortcut =
+    | 'go-parent'
+    | 'refresh'
+    | 'create-folder'
+    | 'select-all'
+    | 'clear-selection'
+    | 'delete-selection'
+    | 'rename-selection';
 
   function executeFileManagerShortcut(shortcut: FileManagerShortcut, event: KeyboardEvent) {
     if (shortcut === 'go-parent') {
@@ -2065,7 +2007,7 @@ export function createFileWorkspace() {
       }
     } catch (detailError) {
       if (requestId !== detailRequestId) return;
-      detailModel = { title: selectedName, icon: selectedFolder ? 'folder' : 'filePresent', error: formatError(detailError), rows: [] };
+      detailModel = { title: selectedName, icon: selectedFolder ? 'folder' : 'filePresent', error: formatUserFacingError(detailError), rows: [] };
     }
   }
 
@@ -2451,7 +2393,7 @@ export function createFileWorkspace() {
       status = translator.current('files.moved');
       await refreshDirectory(refreshTarget);
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
       moveTargetDialog = { ...dialog, saving: false };
     }
   }
@@ -2478,7 +2420,7 @@ export function createFileWorkspace() {
       status = translator.current('files.batchMoved', { values: { count: selectedDocuments.length + selectedFolders.length } });
       await refreshDirectory(refreshTarget);
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
       batchMoveDialog = { excludedDirectoryIds: selectedFolders, saving: false };
     }
   }
@@ -2510,7 +2452,7 @@ export function createFileWorkspace() {
       const accessDenied = isAccessDeniedError(err);
       // Reload because an earlier item in a multi-item move may have succeeded.
       await refreshDirectory(refreshTarget);
-      if (!accessDenied) error = formatError(err);
+      if (!accessDenied) error = formatUserFacingError(err);
     } finally {
       dropMoveBusy = false;
     }
@@ -2722,7 +2664,7 @@ export function createFileWorkspace() {
           return;
         } catch (retryErr) {
           const retryParsed = parseCaclSaveError(retryErr);
-          error = formatError(retryErr);
+          error = formatUserFacingError(retryErr);
           accessRulesDialog = {
             ...dialog,
             dacl,
@@ -2733,7 +2675,7 @@ export function createFileWorkspace() {
         }
       }
       if (!parsed || parsed.diagnostics.length === 0) {
-        error = formatError(err);
+        error = formatUserFacingError(err);
       }
       accessRulesDialog = {
         ...dialog,
@@ -2833,7 +2775,7 @@ export function createFileWorkspace() {
     try {
       await action();
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
     }
   }
 
@@ -2920,7 +2862,7 @@ export function createFileWorkspace() {
         ...folders.filter(folder => selectedFolderIds.has(folder.id)).map(folder => ({ id: folder.id, name: folder.name, kind: 'directory' as const })),
       ], selectedItemsLabel, currentFolderId);
       clearSelection();
-    } catch (e) { error = formatError(e); }
+    } catch (e) { error = formatUserFacingError(e); }
     finally { batchBusy = false; }
   }
 
@@ -2929,7 +2871,7 @@ export function createFileWorkspace() {
     batchBusy = true;
     error = null;
     try { await startDirectoryDownload([{ id: folder.id, name: folder.name, kind: 'directory' }], folder.name || translator.current('tasks.folderBatch'), folder.id); }
-    catch (e) { error = formatError(e); }
+    catch (e) { error = formatUserFacingError(e); }
     finally { batchBusy = false; }
   }
 
@@ -3061,7 +3003,7 @@ export function createFileWorkspace() {
     try {
       return await classifyUploadPath(path);
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
       return null;
     }
   }
@@ -3131,7 +3073,7 @@ export function createFileWorkspace() {
     try {
       listing = await listDirectory(targetFolderId);
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
       return;
     }
 
@@ -3220,7 +3162,7 @@ export function createFileWorkspace() {
           },
         );
       } catch (err) {
-        error = formatError(err);
+        error = formatUserFacingError(err);
         return;
       }
       if (resolver.cancelled) return;
@@ -3257,7 +3199,7 @@ export function createFileWorkspace() {
       if (result.failed.length) {
         error = translator.current('tasks.batchEnqueueFailed', { values: { count: result.failed.length } }) + '\n' + result.failed.map(item => `${requests.find(r => r.uploadId === item.id)?.fileName ?? item.id}: ${item.error}`).join('\n');
       }
-    } catch (err) { error = formatError(err); }
+    } catch (err) { error = formatUserFacingError(err); }
   }
 
   function createUploadId() {
@@ -3282,27 +3224,28 @@ export function createFileWorkspace() {
     return value?.length ? value.join(', ') : translator.current('common.none');
   }
 
-  function clearSearchPreviewDebounce() {
-    if (!searchPreviewDebounce) return;
-    clearTimeout(searchPreviewDebounce);
-    searchPreviewDebounce = null;
-  }
-
   function updateSearchPreviewPanelPosition() {
     if (!searchPreviewRoot || typeof window === 'undefined') {
       searchPreviewPanelStyle = '';
+      searchPreviewListMaxHeight = 'min(364px, 52vh)';
       return;
     }
 
     const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+    const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
     const margin = 16;
-    const width = Math.max(0, Math.min(720, viewportWidth - margin * 2));
     const rect = searchPreviewRoot.getBoundingClientRect();
+    const preferredWidth = Math.max(rect.width, 460);
+    const width = Math.max(0, Math.min(preferredWidth, viewportWidth - margin * 2));
     const maxLeft = Math.max(margin, viewportWidth - width - margin);
     const left = Math.min(Math.max(rect.right - width, margin), maxLeft);
-    const top = rect.bottom + 8;
+    const top = rect.bottom + 6;
+    const availableHeight = viewportHeight > 0
+      ? Math.max(160, Math.min(364, Math.floor(viewportHeight - top - margin)))
+      : 364;
 
     searchPreviewPanelStyle = `left: ${Math.round(left)}px; top: ${Math.round(top)}px; width: ${Math.round(width)}px;`;
+    searchPreviewListMaxHeight = `${availableHeight}px`;
   }
 
   function queueSearchPreviewPanelPosition() {
@@ -3315,7 +3258,7 @@ export function createFileWorkspace() {
     if (searchPreviewPositionFrame !== null) return;
     searchPreviewPositionFrame = requestAnimationFrame(() => {
       searchPreviewPositionFrame = null;
-      if (searchPreview.open) updateSearchPreviewPanelPosition();
+      if (searchPreviewOpen) updateSearchPreviewPanelPosition();
     });
   }
 
@@ -3325,37 +3268,46 @@ export function createFileWorkspace() {
     searchPreviewPositionFrame = null;
   }
 
-  function closeSearchPreview() {
-    clearSearchPreviewDebounce();
+  function closeSearchPreview(dismiss = false) {
     clearSearchPreviewPanelPosition();
-    searchPreviewRunId += 1;
-    searchPreview.open = false;
-    searchPreview.loading = false;
-    searchPreview.loadingMore = false;
+    searchPreviewController.stopLoading();
+    if (dismiss) {
+      searchPreviewDismissed = true;
+    } else {
+      searchBoxFocused = false;
+      searchPreviewDismissed = false;
+    }
     searchPreviewActiveIndex = -1;
   }
 
-  function resetSearchPreviewResults() {
-    searchPreview.results = null;
-    searchPreview.error = null;
-    searchPreview.loadingMore = false;
+  function handleSearchBoxFocusIn() {
+    if (!canUseServerSearch) return;
+    const wasFocused = searchBoxFocused;
+    searchBoxFocused = true;
+    if (!wasFocused && searchPreviewHasQuery) {
+      searchPreviewDismissed = false;
+      queueSearchPreviewPanelPosition();
+      if (
+        !searchPreviewController.state.results
+        || searchPreviewController.state.query !== searchQuery.trim()
+      ) {
+        searchPreviewController.schedule(true);
+      }
+    }
   }
 
-  function openSearchPreview() {
-    if (!canUseServerSearch) return;
-    searchPreview.open = true;
-    queueSearchPreviewPanelPosition();
-    scheduleSearchPreview();
+  function handleSearchBoxFocusOut(event: FocusEvent) {
+    const container = event.currentTarget as HTMLElement;
+    const nextTarget = event.relatedTarget as Node | null;
+    if (nextTarget && container.contains(nextTarget)) return;
+    closeSearchPreview();
   }
 
   function focusFilesSearchInput() {
     if (!canUseServerSearch) return;
-    const target = searchDialog.open ? searchDialogInput : searchInput;
+    const target = searchView.open ? searchViewInput : searchInput;
     target?.focus({ preventScroll: true });
     target?.select();
-    if (!searchDialog.open) {
-      openSearchPreview();
-    }
   }
 
   function hasBlockingFilesDialog() {
@@ -3383,27 +3335,30 @@ export function createFileWorkspace() {
     if (event?.currentTarget instanceof HTMLInputElement) {
       searchQuery = event.currentTarget.value;
     }
+    searchPreviewDismissed = false;
+    searchPreviewActiveIndex = -1;
     if (!searchPreviewHasQuery) {
-      resetSearchPreviewResults();
-      searchPreview.open = false;
-      searchPreview.loading = false;
+      searchPreviewController.clearDebounce();
+      searchPreviewController.resetResults(true);
       return;
     }
-    searchPreview.open = true;
     queueSearchPreviewPanelPosition();
-    scheduleSearchPreview();
+    searchPreviewController.schedule();
   }
 
   function handleSearchKeydown(event: KeyboardEvent) {
     if (!canUseServerSearch) return;
     if (event.key === 'Escape') {
-      closeSearchPreview();
+      if (searchPreviewOpen) {
+        event.preventDefault();
+        closeSearchPreview(true);
+      }
       return;
     }
 
-    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && searchPreviewRows.length > 0) {
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && searchPreviewHasQuery && searchPreviewRows.length > 0) {
       event.preventDefault();
-      if (!searchPreview.open) openSearchPreview();
+      searchPreviewDismissed = false;
       const delta = event.key === 'ArrowDown' ? 1 : -1;
       const start = searchPreviewActiveIndex < 0 ? (delta > 0 ? -1 : 0) : searchPreviewActiveIndex;
       searchPreviewActiveIndex = (start + delta + searchPreviewRows.length) % searchPreviewRows.length;
@@ -3411,7 +3366,7 @@ export function createFileWorkspace() {
       return;
     }
 
-    if ((event.key === 'Home' || event.key === 'End') && searchPreview.open && searchPreviewRows.length > 0) {
+    if ((event.key === 'Home' || event.key === 'End') && searchPreviewOpen && searchPreviewRows.length > 0) {
       event.preventDefault();
       searchPreviewActiveIndex = event.key === 'Home' ? 0 : searchPreviewRows.length - 1;
       document.getElementById(`files-search-preview-option-${searchPreviewActiveIndex}`)?.scrollIntoView({ block: 'nearest' });
@@ -3420,305 +3375,59 @@ export function createFileWorkspace() {
 
     if (event.key === 'Enter') {
       event.preventDefault();
-      if (searchPreview.open && searchPreviewActiveIndex >= 0) {
+      if (searchPreviewOpen && searchPreviewActiveIndex >= 0) {
         const row = searchPreviewRows[searchPreviewActiveIndex];
-        if (row.kind === 'directory') void navigateToSearchDirectory(row.directory);
-        else void navigateToSearchDocument(row.document);
-        return;
-      }
-      openSearchDialog(true);
-    }
-  }
-
-  function scheduleSearchPreview(immediate = false) {
-    if (!canUseServerSearch) {
-      closeSearchPreview();
-      return;
-    }
-    const hadSettledResults = searchPreview.results !== null;
-    const hadPendingPreview =
-      searchPreview.loading || searchPreview.loadingMore || searchPreviewDebounce !== null;
-    clearSearchPreviewDebounce();
-
-    const query = searchQuery.trim();
-    if (!query) {
-      resetSearchPreviewResults();
-      searchPreview.loading = false;
-      return;
-    }
-
-    if (!searchPreview.searchDocuments && !searchPreview.searchDirectories) {
-      searchPreview.loading = false;
-      searchPreview.loadingMore = false;
-      searchPreview.error = translator.current('files.searchTypeRequired');
-      return;
-    }
-
-    const runId = ++searchPreviewRunId;
-    const shouldLoadImmediately = immediate || (!hadSettledResults && !hadPendingPreview);
-    searchPreview.open = true;
-    queueSearchPreviewPanelPosition();
-    searchPreview.error = null;
-    searchPreview.loading = shouldLoadImmediately ? searchPreview.loading : !hadSettledResults;
-    searchPreview.loadingMore = false;
-    const load = () => {
-      searchPreviewDebounce = null;
-      void loadSearchPreviewPage({ cursor: null, reset: true, runId });
-    };
-
-    if (shouldLoadImmediately) {
-      load();
-    } else {
-      searchPreviewDebounce = setTimeout(load, SEARCH_PREVIEW_DEBOUNCE_MS);
-    }
-  }
-
-  async function loadSearchPreviewPage({
-    cursor,
-    reset,
-    runId,
-  }: {
-    cursor: string | null;
-    reset: boolean;
-    runId: number;
-  }) {
-    if (!canUseServerSearch) return;
-    const query = searchQuery.trim();
-    if (!query || (!searchPreview.searchDocuments && !searchPreview.searchDirectories)) {
-      searchPreview.loading = false;
-      searchPreview.loadingMore = false;
-      return;
-    }
-
-    const searchDocuments = searchPreview.searchDocuments;
-    const searchDirectories = searchPreview.searchDirectories;
-    const sortBy = searchSortByParam(searchPreview.sortBy);
-    const sortOrder = searchPreview.sortOrder;
-
-    if (reset) {
-      searchPreview.loading = true;
-      searchPreview.loadingMore = false;
-    } else {
-      searchPreview.loadingMore = true;
-    }
-
-    try {
-      const page = await searchFiles(query, {
-        pageSize: SEARCH_PREVIEW_PAGE_SIZE,
-        cursor,
-        sortBy,
-        sortOrder,
-        searchDocuments,
-        searchDirectories,
-      });
-      if (runId !== searchPreviewRunId) return;
-
-      searchPreview.query = query;
-      searchPreview.results = reset || !searchPreview.results
-        ? page
-        : mergeSearchResults(searchPreview.results, page);
-      searchPreview.loading = false;
-      searchPreview.loadingMore = false;
-      searchPreview.error = null;
-    } catch (e) {
-      if (runId !== searchPreviewRunId) return;
-      searchPreview.loading = false;
-      searchPreview.loadingMore = false;
-      if (handleSearchPermissionError(e)) return;
-      searchPreview.error = formatError(e);
-    }
-  }
-
-  function loadMoreSearchPreview() {
-    if (!canUseServerSearch) return;
-    const results = searchPreview.results;
-    if (
-      !results?.has_more
-      || !results.next_cursor
-      || searchQuery.trim() !== searchPreview.query
-      || searchPreview.loading
-      || searchPreview.loadingMore
-    ) {
-      return;
-    }
-
-    const runId = ++searchPreviewRunId;
-    void loadSearchPreviewPage({ cursor: results.next_cursor, reset: false, runId });
-  }
-
-  function handleSearchPreviewScroll(event: Event) {
-    const target = event.currentTarget as HTMLElement;
-    const distanceToBottom = target.scrollHeight - target.scrollTop - target.clientHeight;
-    if (distanceToBottom <= SEARCH_PREVIEW_SCROLL_THRESHOLD) {
-      loadMoreSearchPreview();
-    }
-  }
-
-  function updateSearchPreviewOptions() {
-    if (!canUseServerSearch) return;
-    if (!searchPreview.open && searchPreviewHasQuery) {
-      searchPreview.open = true;
-    }
-    scheduleSearchPreview(true);
-  }
-
-  function setSearchPreviewSort(field: SortField) {
-    searchPreview.sortBy = field;
-    updateSearchPreviewOptions();
-  }
-
-  function toggleSearchPreviewSortOrder() {
-    searchPreview.sortOrder = searchPreview.sortOrder === 'asc' ? 'desc' : 'asc';
-    updateSearchPreviewOptions();
-  }
-
-  function setSearchDialogSort(field: SortField) {
-    if (searchDialog.sortBy === field) return;
-    searchDialog.sortBy = field;
-    rerunSearchDialogIfReady();
-  }
-
-  function toggleSearchDialogSortOrder() {
-    searchDialog.sortOrder = searchDialog.sortOrder === 'asc' ? 'desc' : 'asc';
-    rerunSearchDialogIfReady();
-  }
-
-  function rerunSearchDialogIfReady() {
-    if (!searchDialog.query.trim()) return;
-    if (!searchDialog.searchDocuments && !searchDialog.searchDirectories) return;
-    void runServerSearch();
-  }
-
-  function searchSortLabel(field: SortField) {
-    return field === 'name'
-      ? translator.current('files.searchSortName')
-      : field === 'size'
-        ? translator.current('files.searchSortSize')
-        : translator.current('files.searchSortModified');
-  }
-
-  function searchSortByParam(field: SortField) {
-    return field === 'modified' ? 'last_modified' : field;
-  }
-
-  function searchResultDate(row: SearchResultRow) {
-    return row.kind === 'directory'
-      ? formatDate(row.directory.created_time)
-      : formatDate(row.document.last_modified ?? null);
-  }
-
-  function openSearchDialog(runImmediately = false) {
-    if (!canUseServerSearch) return;
-    const query = searchQuery.trim() ? searchQuery : searchPreview.query;
-    closeSearchPreview();
-    searchDialog.open = true;
-    searchDialog.query = query;
-    searchDialog.resultQuery = '';
-    searchDialog.searchDocuments = searchPreview.searchDocuments;
-    searchDialog.searchDirectories = searchPreview.searchDirectories;
-    searchDialog.sortBy = searchPreview.sortBy;
-    searchDialog.sortOrder = searchPreview.sortOrder;
-    searchDialog.loading = false;
-    searchDialog.results = null;
-
-    if (runImmediately) {
-      void runServerSearch();
-    }
-  }
-
-  function emptySearchResults(): SearchFilesResponse {
-    return {
-      documents: [],
-      directories: [],
-      total_count: 0,
-      page_size: SERVER_SEARCH_PAGE_SIZE,
-      next_cursor: null,
-      has_more: false,
-    };
-  }
-
-  function mergeSearchResults(
-    previous: SearchFilesResponse,
-    page: SearchFilesResponse,
-  ): SearchFilesResponse {
-    return {
-      ...page,
-      documents: [...previous.documents, ...page.documents],
-      directories: [...previous.directories, ...page.directories],
-      total_count: previous.total_count + page.total_count,
-    };
-  }
-
-  async function runServerSearch() {
-    if (!canUseServerSearch) return;
-    const query = searchDialog.query.trim();
-    if (!query) {
-      error = translator.current('files.searchQueryRequired');
-      return;
-    }
-    if (!searchDialog.searchDocuments && !searchDialog.searchDirectories) {
-      error = translator.current('files.searchTypeRequired');
-      return;
-    }
-
-    const runId = ++searchRunId;
-    const searchDocuments = searchDialog.searchDocuments;
-    const searchDirectories = searchDialog.searchDirectories;
-    const sortBy = searchSortByParam(searchDialog.sortBy);
-    const sortOrder = searchDialog.sortOrder;
-    let cursor: string | null = null;
-    let combined = emptySearchResults();
-
-    searchDialog = { ...searchDialog, resultQuery: query, loading: true, results: null };
-    try {
-      while (true) {
-        const results = await searchFiles(query, {
-          pageSize: SERVER_SEARCH_PAGE_SIZE,
-          cursor,
-          sortBy,
-          sortOrder,
-          searchDocuments,
-          searchDirectories,
-        });
-        if (runId !== searchRunId) return;
-
-        combined = mergeSearchResults(combined, results);
-        searchDialog = { ...searchDialog, results: combined, loading: results.has_more };
-
-        if (!results.has_more) break;
-        cursor = results.next_cursor;
-        if (!cursor) {
-          throw new Error('Server reported more search results without a cursor.');
+        if (row) {
+          if (row.kind === 'directory') void navigateToSearchDirectory(row.directory);
+          else void navigateToSearchDocument(row.document);
+          return;
         }
       }
-
-      searchDialog = { ...searchDialog, loading: false, results: combined };
-    } catch (e) {
-      if (runId !== searchRunId) return;
-      searchDialog = { ...searchDialog, loading: false };
-      if (handleSearchPermissionError(e)) return;
-      error = formatError(e);
+      if (!searchPreviewHasQuery) return;
+      openSearchView(true);
     }
   }
 
-  function handleSearchPermissionError(searchError: unknown): boolean {
-    if (serverErrorStatus(searchError) !== 403) return false;
-    searchDeniedByServer = true;
+  const handleSearchPreviewScroll = searchPreviewController.handleScroll;
+
+  function openSearchView(runImmediately = false) {
+    if (!canUseServerSearch) return;
+    const query = searchQuery.trim();
+    if (!query) return;
     closeSearchPreview();
-    closeSearchDialog();
-    notificationStore.warning(translator.current('files.searchPermissionRequired'), 5000);
-    return true;
+    searchView.openSearch({
+      query,
+      filter: 'all',
+      sortBy: 'name',
+      sortOrder: 'asc',
+      runImmediately,
+    });
   }
 
-  function closeSearchDialog() {
-    searchRunId += 1;
-    searchDialog = { ...searchDialog, open: false, loading: false };
+  function closeSearchView(restoreFocus = true) {
+    searchView.closeSearch();
+    if (restoreFocus) {
+      void tick().then(() => searchInput?.focus({ preventScroll: true }));
+    }
+  }
+
+  async function navigateToSearchParentDirectory(parentId: string, parentName?: string) {
+    if (navigationUnavailable) return;
+    closeSearchPreview();
+    closeSearchView(false);
+    const target = normalizeDirectoryId(parentId);
+    await navigateDirectory({
+      folderId: target,
+      navigationRootId: target,
+      navigationRootLabel: target === null ? null : (parentName?.trim() || shortIdentifier(target)),
+      navHistory: [],
+    });
   }
 
   async function navigateToSearchDirectory(directory: { id: string; name: string }) {
     if (navigationUnavailable) return;
     closeSearchPreview();
-    closeSearchDialog();
+    closeSearchView(false);
     const ok = await navigateDirectory({
       folderId: directory.id, navigationRootId: directory.id, navigationRootLabel: directory.name, navHistory: [],
     });
@@ -3737,7 +3446,7 @@ export function createFileWorkspace() {
   async function navigateToSearchDocument(document: { parent_id?: string | null; name?: string; title?: string }) {
     if (navigationUnavailable) return;
     closeSearchPreview();
-    closeSearchDialog();
+    closeSearchView(false);
     const parent = normalizeDirectoryId(document.parent_id);
     const ok = await navigateDirectory({
       folderId: parent, navigationRootId: parent,
@@ -3812,7 +3521,7 @@ export function createFileWorkspace() {
   }
 
   function handlePickerError(err: unknown) {
-    const message = formatError(err);
+    const message = formatUserFacingError(err);
     if (isPickerCancel(message)) return;
 
     error = message.includes('Folder picker is not implemented')
@@ -3937,13 +3646,13 @@ export function createFileWorkspace() {
       marqueeSelectionEnabled = !coarsePointer;
     }
     const handleOutsidePointerDown = (event: PointerEvent) => {
-      if (!searchPreview.open || !searchPreviewRoot || !(event.target instanceof Node)) return;
+      if (!searchPreviewOpen || !searchPreviewRoot || !(event.target instanceof Node)) return;
       if (!searchPreviewRoot.contains(event.target)) {
         closeSearchPreview();
       }
     };
     const handleSearchPreviewViewportChange = () => {
-      if (searchPreview.open) queueSearchPreviewPanelPosition();
+      if (searchPreviewOpen) queueSearchPreviewPanelPosition();
     };
 
     document.addEventListener('pointerdown', handleOutsidePointerDown, true);
@@ -4049,8 +3758,9 @@ export function createFileWorkspace() {
       window.removeEventListener('resize', handleSearchPreviewViewportChange);
       window.removeEventListener('scroll', handleSearchPreviewViewportChange, true);
       unregisterKeyboardCommands();
-      clearSearchPreviewDebounce();
+      searchPreviewController.dispose();
       clearSearchPreviewPanelPosition();
+      searchView.cancel();
       if (unlisten) unlisten();
       if (unlistenDragDrop) unlistenDragDrop();
     };
@@ -4077,7 +3787,7 @@ export function createFileWorkspace() {
     get canGoToParent() { return canGoToParent; },
     get canUseServerSearch() { return canUseServerSearch; },
     closeBatchAccessRules,
-    closeSearchDialog,
+    closeSearchView,
     get contextMenu() { return contextMenu; },
     set contextMenu(value) { contextMenu = value; },
     get contextMenuItems() { return contextMenuItems; },
@@ -4140,6 +3850,8 @@ export function createFileWorkspace() {
     handleMoveToTarget,
     handleReturnFromDeniedDirectory,
     handleSaveAccessRules,
+    handleSearchBoxFocusIn,
+    handleSearchBoxFocusOut,
     handleSearchInput,
     handleSearchKeydown,
     handleSearchPreviewScroll,
@@ -4157,12 +3869,12 @@ export function createFileWorkspace() {
     set moveTargetDialog(value) { moveTargetDialog = value; },
     navigateToSearchDirectory,
     navigateToSearchDocument,
+    navigateToSearchParentDirectory,
     get navigationRootId() { return navigationRootId; },
     set navigationRootId(value) { navigationRootId = value; },
     get navigationUnavailable() { return navigationUnavailable; },
     get nodeLookupEnabled() { return nodeLookupEnabled; },
-    openSearchDialog,
-    openSearchPreview,
+    openSearchView,
     refreshAfterBatchAccessRules,
     recordAccessRulesHistory,
     refreshDocumentTagsEditorData,
@@ -4178,33 +3890,25 @@ export function createFileWorkspace() {
     get revisionRows() { return revisionRows; },
     get revisionsDialog() { return revisionsDialog; },
     set revisionsDialog(value) { revisionsDialog = value; },
-    runServerSearch,
     saveDocumentTags,
-    get searchDialog() { return searchDialog; },
-    set searchDialog(value) { searchDialog = value; },
-    get searchDialogInput() { return searchDialogInput; },
-    set searchDialogInput(value) { searchDialogInput = value; },
-    get searchDialogResetKey() { return searchDialogResetKey; },
     get searchInput() { return searchInput; },
     set searchInput(value) { searchInput = value; },
-    get searchPreview() { return searchPreview; },
-    set searchPreview(value) { searchPreview = value; },
+    get searchPreview() { return searchPreviewController.state; },
+    set searchPreview(value) { searchPreviewController.state = value; },
     get searchPreviewActiveIndex() { return searchPreviewActiveIndex; },
-    set searchPreviewActiveIndex(value) { searchPreviewActiveIndex = value; },
-    get searchPreviewCanSearch() { return searchPreviewCanSearch; },
     get searchPreviewHasQuery() { return searchPreviewHasQuery; },
+    get searchPreviewListMaxHeight() { return searchPreviewListMaxHeight; },
+    get searchPreviewOpen() { return searchPreviewOpen; },
     get searchPreviewPanelStyle() { return searchPreviewPanelStyle; },
     set searchPreviewPanelStyle(value) { searchPreviewPanelStyle = value; },
-    get searchPreviewResetKey() { return searchPreviewResetKey; },
     get searchPreviewRoot() { return searchPreviewRoot; },
     set searchPreviewRoot(value) { searchPreviewRoot = value; },
     get searchPreviewRows() { return searchPreviewRows; },
     get searchQuery() { return searchQuery; },
     set searchQuery(value) { searchQuery = value; },
-    searchResultDate,
-    get searchResultRows() { return searchResultRows; },
-    get searchRowHeight() { return searchRowHeight; },
-    searchSortLabel,
+    get searchView() { return searchView; },
+    get searchViewInput() { return searchViewInput; },
+    set searchViewInput(value) { searchViewInput = value; },
     get selectMode() { return selectMode; },
     set selectMode(value) { selectMode = value; },
     get undownloadedDocumentIds() { return undownloadedDocumentIds; },
@@ -4213,8 +3917,6 @@ export function createFileWorkspace() {
     get selectedFolderIds() { return selectedFolderIds; },
     set selectedFolderIds(value) { selectedFolderIds = value; },
     get selectedItemsLabel() { return selectedItemsLabel; },
-    setSearchDialogSort,
-    setSearchPreviewSort,
     setSort,
     showCurrentDirectoryContextMenu,
     showDocumentContextMenu,
@@ -4229,14 +3931,9 @@ export function createFileWorkspace() {
     sortTitle,
     get statusBarPrimary() { return statusBarPrimary; },
     get statusBarSecondary() { return statusBarSecondary; },
-    toggleSearchDialogSortOrder,
-    toggleSearchPreviewSortOrder,
-    updateSearchPreviewOptions,
     get uploadProgress() { return uploadProgress; },
     set uploadProgress(value) { uploadProgress = value; },
 
   };
 
 }
-
-export type FileWorkspaceController = ReturnType<typeof createFileWorkspace>;

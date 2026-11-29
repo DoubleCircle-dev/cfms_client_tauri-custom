@@ -298,22 +298,24 @@ pub async fn set_extension_enabled(
         );
     }
 
-    let (scope, mut preferences) = load_current_user_preferences(&state).await?;
-    let existing_settings = preferences
-        .extensions
-        .get(&extension_id)
-        .map(|preference| preference.settings.clone())
-        .unwrap_or(serde_json::Value::Null);
-    preferences.extensions.insert(
-        extension_id.clone(),
-        cfms_core::ExtensionPreference {
-            enabled,
-            install_epoch: installation.install_epoch,
-            granted_capabilities: granted.into_iter().collect(),
-            settings: existing_settings,
-        },
-    );
-    save_current_user_preferences(&state, scope, preferences).await?;
+    let preference_extension_id = extension_id.clone();
+    crate::commands::preferences::update_preferences(&state, move |preferences| {
+        let existing_settings = preferences
+            .extensions
+            .get(&preference_extension_id)
+            .map(|preference| preference.settings.clone())
+            .unwrap_or(serde_json::Value::Null);
+        preferences.extensions.insert(
+            preference_extension_id,
+            cfms_core::ExtensionPreference {
+                enabled,
+                install_epoch: installation.install_epoch,
+                granted_capabilities: granted.into_iter().collect(),
+                settings: existing_settings,
+            },
+        );
+        Ok(())
+    }).await?;
     tracing::info!(
         extension_id,
         enabled,
@@ -512,13 +514,14 @@ pub async fn execute_extension_host_call(
             if serde_json::to_vec(&value).map_err(|e| e.to_string())?.len() > 64 * 1024 {
                 return Err("Extension preferences cannot exceed 64 KiB".into());
             }
-            let (scope, mut preferences) = load_current_user_preferences(&state).await?;
-            let preference = preferences
-                .extensions
-                .get_mut(&extension_id)
-                .ok_or_else(|| "Extension account state is missing".to_string())?;
-            preference.settings = value;
-            save_current_user_preferences(&state, scope, preferences).await?;
+            crate::commands::preferences::update_preferences(&state, move |preferences| {
+                let preference = preferences
+                    .extensions
+                    .get_mut(&extension_id)
+                    .ok_or_else(|| "Extension account state is missing".to_string())?;
+                preference.settings = value;
+                Ok(())
+            }).await?;
             Ok(serde_json::json!({ "saved": true }))
         }
         "ui.confirm" => {
@@ -975,7 +978,6 @@ async fn fetch_and_cache_extension_catalog(
 struct CurrentPreferenceScope {
     server_hash: String,
     username: String,
-    dek: zeroize::Zeroizing<[u8; cfms_core::constants::KEY_LEN]>,
 }
 
 async fn load_current_extension_preferences(
@@ -997,9 +999,18 @@ async fn load_current_extension_preferences(
 async fn load_current_user_preferences(
     state: &AppHandleState,
 ) -> Result<(CurrentPreferenceScope, cfms_core::UserPreference), String> {
+    let _auth = state.inner.auth_update.lock().await;
+    crate::commands::preferences::ensure_account_storage(state).await?;
     let username = state
         .inner
         .username
+        .read()
+        .await
+        .clone()
+        .ok_or_else(|| "Not logged in".to_string())?;
+    let user_id = state
+        .inner
+        .user_id
         .read()
         .await
         .clone()
@@ -1021,13 +1032,12 @@ async fn load_current_user_preferences(
     let server_hash = cfms_core::get_server_hash(&server);
     let app_data_dir = state.app_data_dir.clone();
     let load_hash = server_hash.clone();
-    let load_username = username.clone();
     let load_dek = dek.clone();
     let preferences = tokio::task::spawn_blocking(move || {
         cfms_service::user_preferences::load(
             &app_data_dir,
             &load_hash,
-            &load_username,
+            &user_id,
             Some(&*load_dek),
         )
         .map_err(|e| e.to_string())
@@ -1038,30 +1048,9 @@ async fn load_current_user_preferences(
         CurrentPreferenceScope {
             server_hash,
             username,
-            dek,
         },
         preferences,
     ))
-}
-
-async fn save_current_user_preferences(
-    state: &AppHandleState,
-    scope: CurrentPreferenceScope,
-    preferences: cfms_core::UserPreference,
-) -> Result<(), String> {
-    let app_data_dir = state.app_data_dir.clone();
-    tokio::task::spawn_blocking(move || {
-        cfms_service::user_preferences::save(
-            &app_data_dir,
-            &scope.server_hash,
-            &scope.username,
-            Some(&*scope.dek),
-            &preferences,
-        )
-        .map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|e| format!("Preference save task failed: {e}"))?
 }
 
 async fn ensure_extension_enabled(

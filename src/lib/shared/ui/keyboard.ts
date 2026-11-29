@@ -1,7 +1,6 @@
 import { readable } from 'svelte/store';
 
 export type KeyboardScope = 'global' | 'page' | 'modal' | 'menu';
-export type KeyboardRegion = 'navigation' | 'toolbar' | 'main' | 'details';
 
 export interface ShortcutSpec {
   key: string;
@@ -93,7 +92,7 @@ export function registerKeyboardCommands(
   };
 }
 
-export function getRegisteredKeyboardCommands(): KeyboardCommand[] {
+function getRegisteredKeyboardCommands(): KeyboardCommand[] {
   return [...registeredCommands.values()]
     .sort(compareRegisteredCommands)
     .map(({ registrationId: _registrationId, registrationOrder: _registrationOrder, ...command }) => command);
@@ -158,7 +157,7 @@ export function commandGroup(command: KeyboardCommand): string {
   return typeof command.group === 'function' ? command.group() : command.group;
 }
 
-export function isCommandEnabled(command: KeyboardCommand): boolean {
+function isCommandEnabled(command: KeyboardCommand): boolean {
   return typeof command.enabled === 'function' ? command.enabled() : command.enabled !== false;
 }
 
@@ -289,45 +288,6 @@ export const FOCUSABLE_SELECTOR = [
 
 export function isFindShortcut(event: KeyboardEvent): boolean {
   return shortcutMatchesAnyPrimary(event, 'f');
-}
-
-export function isAppLockShortcut(event: KeyboardEvent): boolean {
-  return shortcutMatchesAnyPrimary(event, 'l');
-}
-
-export type FileManagerShortcut =
-  | 'go-parent'
-  | 'refresh'
-  | 'create-folder'
-  | 'select-all'
-  | 'clear-selection'
-  | 'delete-selection'
-  | 'rename-selection';
-
-/** Maps desktop file-manager key conventions to semantic actions. */
-export function fileManagerShortcutFor(event: KeyboardEvent): FileManagerShortcut | null {
-  const primaryModifier = event.ctrlKey || event.metaKey;
-  const key = event.key.toLowerCase();
-
-  if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
-    if (event.key === 'Backspace') return 'go-parent';
-    if (event.key === 'F5') return 'refresh';
-    if (event.key === 'Escape') return 'clear-selection';
-    if (event.key === 'Delete') return 'delete-selection';
-    if (event.key === 'F2') return 'rename-selection';
-  }
-
-  if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'ArrowUp') {
-    return 'go-parent';
-  }
-
-  if (primaryModifier && !event.altKey) {
-    if (!event.shiftKey && key === 'r') return 'refresh';
-    if (!event.shiftKey && key === 'a') return 'select-all';
-    if (event.shiftKey && key === 'n') return 'create-folder';
-  }
-
-  return null;
 }
 
 function compareRegisteredCommands(a: RegisteredCommand, b: RegisteredCommand): number {

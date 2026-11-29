@@ -22,12 +22,6 @@ export type UploadTaskStatus =
   | "cancelled"
   | "skipped";
 
-export type DownloadPhase =
-  | "downloading"
-  | "decrypting"
-  | "cleaning"
-  | "verifying";
-
 // ---------------------------------------------------------------------------
 // DTOs (matching cfms_core::types)
 // ---------------------------------------------------------------------------
@@ -63,17 +57,6 @@ export interface DownloadTaskDto {
   batch_estimated_total?: number | null;
 }
 
-export interface DownloadProgress {
-  phase: DownloadPhase;
-  progress: number;
-  message: string;
-}
-
-export interface UploadProgress {
-  current: number;
-  total: number;
-}
-
 export interface UploadRevisionProgressEvent {
   document_id: string;
   task_id: string;
@@ -92,17 +75,6 @@ export interface DirectoryUploadConflict {
 export interface DirectoryFileConflictResolution {
   relativePath: string;
   conflictStrategy: UploadConflictStrategy;
-}
-
-export interface UploadProgressEvent {
-  upload_id: string;
-  task_id: string | null;
-  file_name: string;
-  current_bytes: number;
-  total_bytes: number;
-  progress: number;
-  status: UploadTaskStatus;
-  message: string | null;
 }
 
 export interface UploadTaskDto {

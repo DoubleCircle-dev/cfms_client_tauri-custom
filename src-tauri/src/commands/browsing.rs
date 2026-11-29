@@ -3,15 +3,10 @@ use super::transfer_helpers::non_empty_optional;
 use crate::AppHandleState;
 use crate::commands::{resolve_download_root, resolve_download_subdirectory};
 use cfms_core::CursorPage;
-use cfms_core::FileEntry;
 use cfms_core::ListDirectoryResponse;
-use cfms_core::NodeLookupResponse;
-use cfms_core::ServiceEvent;
 use cfms_service::files::ListDirectoryPageDto;
 use cfms_service::files::directory_page_size;
 use cfms_service::files::parse_listing_page_dto;
-use cfms_service::files::supports_node_lookup;
-use cfms_service::files::validate_node_lookup_response;
 use cfms_service::files::{ListingCursorPage, SERVER_CURSOR_PAGE_SIZE, merge_listing_response};
 
 #[tauri::command]
@@ -39,20 +34,6 @@ pub async fn get_download_batches(
     state: tauri::State<'_, AppHandleState>,
 ) -> Result<Vec<cfms_service::transfers::download_batches::DownloadBatchSnapshot>, String> {
     Ok(state.inner.download_batches.snapshots(&state.inner).await)
-}
-
-// File scanning
-// ---------------------------------------------------------------------------
-
-/// Scan a local directory recursively with parallel traversal.
-#[tauri::command]
-pub async fn scan_directory(
-    path: String,
-    pattern: Option<String>,
-) -> Result<Vec<FileEntry>, String> {
-    let p = std::path::Path::new(&path);
-    cfms_service::scan::scan_directory(p, pattern.as_deref())
-        .map_err(|e| format!("Scan failed: {e}"))
 }
 
 // ---------------------------------------------------------------------------
@@ -126,8 +107,13 @@ pub async fn resolve_node_target(
     cfms_service::files::node_path::resolve(&state.inner, &path).await
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct NodeLookupResponse {
+    pub node_ids: Vec<String>,
+}
+
 #[tauri::command]
-pub async fn resolve_node_path(
+pub(crate) async fn resolve_node_path(
     state: tauri::State<'_, AppHandleState>,
     path: String,
 ) -> Result<NodeLookupResponse, String> {
@@ -140,7 +126,7 @@ pub(crate) async fn resolve_node_path_for_state(
 ) -> Result<NodeLookupResponse, String> {
     let has_node_lookup = {
         let extension_flags = state.inner.server_extension_flags.read().await;
-        supports_node_lookup(&extension_flags)
+        cfms_service::files::supports_node_lookup(&extension_flags)
     };
     if !has_node_lookup {
         return Err("The connected server does not advertise node_lookup support".to_string());
@@ -154,7 +140,12 @@ pub(crate) async fn resolve_node_path_for_state(
     .await?;
     let response: NodeLookupResponse = serde_json::from_value(raw)
         .map_err(|error| format!("Invalid node_lookup response: {error}"))?;
-    validate_node_lookup_response(response)
+    if response.node_ids.first().map(String::as_str) != Some("/")
+        || response.node_ids.iter().any(String::is_empty)
+    {
+        return Err("Invalid node_lookup response: node_ids must start with the root ID and contain no empty IDs".into());
+    }
+    Ok(response)
 }
 
 /// Request a document download from the CFMS server.
@@ -225,20 +216,7 @@ pub(crate) async fn enqueue_document_download(
     task.batch_estimated_total = batch.batch_estimated_total;
     let task_id = task.task_id.clone();
     let display_filename = task.filename.clone();
-    let guard = state.inner.auth_update.lock().await;
-    identity.ensure_current_locked(&state.inner, &guard).await?;
-
-    state
-        .tasks
-        .insert(&task)
-        .map_err(|e| format!("Failed to add download: {e}"))?;
-    let _ = state
-        .inner
-        .event_tx
-        .send(ServiceEvent::DownloadTaskUpdated { task: task.clone() });
-    let _ = state.inner.event_tx.send(ServiceEvent::ActiveCountChanged {
-        count: state.tasks.active_count(),
-    });
+    super::downloads::enqueue_download_task(&state, &identity, &task).await?;
 
     Ok(serde_json::json!({
         "task_id": task_id,
@@ -264,16 +242,16 @@ pub async fn ensure_download_subdirectory(
 
 // ---------------------------------------------------------------------------
 
-pub(super) async fn fetch_all_listing_pages(
+async fn collect_cursor_pages<T, F>(
     state: &AppHandleState,
     action: &str,
     mut data: serde_json::Value,
-) -> Result<ListDirectoryResponse, String> {
-    let mut combined = ListDirectoryResponse {
-        folders: Vec::new(),
-        documents: Vec::new(),
-        parent_id: None,
-    };
+    mut on_page: F,
+) -> Result<(), String>
+where
+    T: serde::de::DeserializeOwned,
+    F: FnMut(T) -> (bool, Option<String>),
+{
     let mut cursor: Option<String> = None;
 
     loop {
@@ -283,12 +261,11 @@ pub(super) async fn fetch_all_listing_pages(
             .map(|value| serde_json::Value::String(value.clone()))
             .unwrap_or(serde_json::Value::Null);
 
-        let page: ListingCursorPage =
+        let page: T =
             serde_json::from_value(server_action_json(state, action, data.clone()).await?)
                 .map_err(|e| format!("Invalid {action} page response: {e}"))?;
-        let has_more = page.has_more;
-        cursor = page.next_cursor.clone();
-        merge_listing_response(&mut combined, page);
+        let (has_more, next_cursor) = on_page(page);
+        cursor = next_cursor;
 
         if !has_more {
             break;
@@ -298,6 +275,26 @@ pub(super) async fn fetch_all_listing_pages(
         }
     }
 
+    Ok(())
+}
+
+pub(super) async fn fetch_all_listing_pages(
+    state: &AppHandleState,
+    action: &str,
+    data: serde_json::Value,
+) -> Result<ListDirectoryResponse, String> {
+    let mut combined = ListDirectoryResponse {
+        folders: Vec::new(),
+        documents: Vec::new(),
+        parent_id: None,
+    };
+    collect_cursor_pages::<ListingCursorPage, _>(state, action, data, |page| {
+        let has_more = page.has_more;
+        let next_cursor = page.next_cursor.clone();
+        merge_listing_response(&mut combined, page);
+        (has_more, next_cursor)
+    })
+    .await?;
     Ok(combined)
 }
 
@@ -1161,32 +1158,15 @@ mod git_placeholder_tests {
 pub(super) async fn fetch_all_cursor_items(
     state: &AppHandleState,
     action: &str,
-    mut data: serde_json::Value,
+    data: serde_json::Value,
 ) -> Result<Vec<serde_json::Value>, String> {
     let mut items = Vec::new();
-    let mut cursor: Option<String> = None;
-
-    loop {
-        data["page_size"] = serde_json::json!(SERVER_CURSOR_PAGE_SIZE);
-        data["cursor"] = cursor
-            .as_ref()
-            .map(|value| serde_json::Value::String(value.clone()))
-            .unwrap_or(serde_json::Value::Null);
-
-        let page: CursorPage<serde_json::Value> =
-            serde_json::from_value(server_action_json(state, action, data.clone()).await?)
-                .map_err(|e| format!("Invalid {action} page response: {e}"))?;
+    collect_cursor_pages::<CursorPage<serde_json::Value>, _>(state, action, data, |page| {
         let has_more = page.has_more;
-        cursor = page.next_cursor.clone();
+        let next_cursor = page.next_cursor.clone();
         items.extend(page.items);
-
-        if !has_more {
-            break;
-        }
-        if cursor.is_none() {
-            return Err(format!("{action} reported more pages without next_cursor"));
-        }
-    }
-
+        (has_more, next_cursor)
+    })
+    .await?;
     Ok(items)
 }

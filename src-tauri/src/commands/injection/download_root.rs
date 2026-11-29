@@ -117,12 +117,15 @@ mod fork_account_preferences_tests {
             file_auto_update_enabled: true,
             ..Default::default()
         };
-        cfms_service::user_preferences::save(
+        cfms_service::user_preferences::update(
             dir.path(),
             &cfms_core::get_server_hash(server),
             user_id,
-            Some(&key),
-            &prefs,
+            &key,
+            |current| {
+                *current = prefs.clone();
+                Ok(())
+            },
         )
         .unwrap();
         *state.server_address.write().await = Some(server.into());

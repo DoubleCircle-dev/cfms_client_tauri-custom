@@ -1,4 +1,3 @@
-import { spring } from "svelte/motion";
 import { flip } from "svelte/animate";
 import { cubicIn, cubicOut } from "svelte/easing";
 import type { AnimationConfig } from "svelte/animate";
@@ -16,21 +15,10 @@ export interface StaggeredListParams extends FlyScaleParams {
   step?: number;
 }
 
-export interface PopScaleParams {
-  duration?: number;
-  delay?: number;
-}
-
-export interface MenuScaleParams {
+export interface VerticalSlideScaleParams {
   duration?: number;
   delay?: number;
   y?: number;
-}
-
-export interface SnackbarMotionParams {
-  y?: number;
-  duration?: number;
-  delay?: number;
 }
 
 const emphasized = (t: number): number => 1 - Math.pow(1 - t, 3);
@@ -93,43 +81,9 @@ export function staggeredList(
   };
 }
 
-export function popScale(
-  node: HTMLElement,
-  params: PopScaleParams = {},
-): TransitionConfig {
-  if (isReducedMotionEnabled()) return instant();
-
-  const { duration = 360, delay = 0 } = params;
-  const scale = spring(0.95, { stiffness: 0.18, damping: 0.48, precision: 0.001 });
-  const unsubscribe = scale.subscribe((value) => {
-    node.style.transform = `scale(${value})`;
-  });
-
-  let started = false;
-
-  return {
-    delay,
-    duration,
-    tick: (t) => {
-      if (!started && t > 0) {
-        started = true;
-        void scale.set(1.08).then(() => scale.set(1));
-      }
-
-      node.style.opacity = `${t}`;
-
-      if (t === 1) {
-        unsubscribe();
-        node.style.transform = "";
-        node.style.opacity = "";
-      }
-    },
-  };
-}
-
 export function menuScale(
   _node: Element,
-  params: MenuScaleParams = {},
+  params: VerticalSlideScaleParams = {},
 ): TransitionConfig {
   if (isReducedMotionEnabled()) return instant();
 
@@ -153,7 +107,7 @@ export function menuScale(
 
 export function snackbarMotion(
   _node: Element,
-  params: SnackbarMotionParams = {},
+  params: VerticalSlideScaleParams = {},
   { direction = "in" }: { direction?: "in" | "out" | "both" } = {},
 ): TransitionConfig {
   if (isReducedMotionEnabled()) return instant();

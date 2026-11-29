@@ -234,7 +234,7 @@ describe('AppUpdateChecker', () => {
     };
     renderChecker();
 
-    expect(screen.getByText('Downloading from ghproxy.net (12 MB/s)')).toBeTruthy();
+    expect(screen.getByText('Downloading from ghproxy.net (12.0 MiB/s)')).toBeTruthy();
   });
 
   it('prioritizes restart after a desktop update is installed', async () => {

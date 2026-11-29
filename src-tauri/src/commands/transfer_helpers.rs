@@ -7,7 +7,6 @@ use super::transfer_types::AndroidImportedUploadPath;
 use super::transfer_types::PreparedUploadSource;
 use super::transfer_types::UploadConflictStrategy;
 use super::transfer_types::UploadFileResult;
-use super::transfer_types::UploadProgressEvent;
 use super::upload_tasks::emit_upload_snapshot;
 #[cfg(target_os = "android")]
 use crate::AndroidUploadFileImporter;
@@ -16,57 +15,11 @@ use crate::UploadInterruption;
 use cfms_service::transfers::MAX_UPLOAD_RETRIES;
 use cfms_service::transfers::suffixed_upload_name;
 use cfms_service::transfers::upload_retry_delay;
-use tauri::Emitter;
 use tauri::Manager;
 use tauri::Runtime;
 
 pub(super) fn download_root(app_handle: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    Ok(app_handle
-        .path()
-        .resolve("downloads", tauri::path::BaseDirectory::Download)
-        .unwrap_or_else(|_| {
-            app_handle
-                .path()
-                .resolve("downloads", tauri::path::BaseDirectory::AppData)
-                .unwrap_or_else(|_| std::path::PathBuf::from("."))
-        }))
-}
-
-pub(super) async fn create_transfer_connection(
-    state: &cfms_service::state::AppState,
-) -> cfms_core::Result<cfms_transport::Connection> {
-    let (url, ca_dir, disable_ssl, proxy_addr, force_ipv4, client_cert_path, client_key_path) = {
-        let addr = state.server_address.read().await;
-        let ca = state.ca_dir.read().await;
-        let dse = state.disable_ssl_enforcement.read().await;
-        let proxy = state.proxy_addr.read().await;
-        let force_ipv4 = state.force_ipv4.read().await;
-        let cert = state.client_cert_path.read().await;
-        let key = state.client_key_path.read().await;
-        (
-            addr.clone(),
-            ca.clone(),
-            *dse,
-            proxy.clone(),
-            *force_ipv4,
-            cert.clone(),
-            key.clone(),
-        )
-    };
-
-    let url = url.ok_or_else(|| cfms_core::Error::Other("No server address configured".into()))?;
-    let ca_dir =
-        ca_dir.ok_or_else(|| cfms_core::Error::Other("No CA directory configured".into()))?;
-
-    let tls_config = cfms_transport::tls::build_config_with_identity(
-        &ca_dir,
-        disable_ssl,
-        client_cert_path.as_deref(),
-        client_key_path.as_deref(),
-        std::sync::Arc::clone(&state.crl_service),
-    )?;
-
-    cfms_transport::Connection::connect(&url, tls_config, proxy_addr.as_deref(), force_ipv4).await
+    crate::local_data_reset::resolve_download_root(app_handle)
 }
 
 pub(super) struct UploadTransferSession {
@@ -96,7 +49,7 @@ impl UploadTransferSession {
         }
 
         if self.conn.is_none() {
-            self.conn = Some(create_transfer_connection(state).await?);
+            self.conn = Some(cfms_service::connection::open_connection(state).await?);
         }
 
         Ok(self
@@ -112,7 +65,7 @@ impl UploadTransferSession {
         }
     }
 
-    pub(super) async fn close(&mut self) {
+    pub(super) fn close(&mut self) {
         if let Some(conn) = self.conn.take() {
             tauri::async_runtime::spawn(async move {
                 let _ = tokio::time::timeout(std::time::Duration::from_secs(5), conn.close()).await;
@@ -123,11 +76,7 @@ impl UploadTransferSession {
 
 impl Drop for UploadTransferSession {
     fn drop(&mut self) {
-        if let Some(conn) = self.conn.take() {
-            tauri::async_runtime::spawn(async move {
-                let _ = tokio::time::timeout(std::time::Duration::from_secs(5), conn.close()).await;
-            });
-        }
+        self.close();
     }
 }
 
@@ -217,12 +166,20 @@ pub(super) fn clean_optional_upload_name(name: Option<String>) -> Option<String>
 }
 
 #[cfg(target_os = "android")]
-pub(super) fn prepare_upload_source<R: Runtime>(
+fn prepare_upload_path<R: Runtime>(
     app_handle: &tauri::AppHandle<R>,
-    file_path: String,
+    path: String,
+    is_directory: bool,
 ) -> Result<PreparedUploadSource, String> {
-    let source = std::path::PathBuf::from(&file_path);
-    if source.is_file() {
+    let matches_kind = |p: &std::path::Path| {
+        if is_directory {
+            p.is_dir()
+        } else {
+            p.is_file()
+        }
+    };
+    let source = std::path::PathBuf::from(&path);
+    if matches_kind(&source) {
         return Ok(PreparedUploadSource {
             path: source,
             display_name: None,
@@ -230,68 +187,27 @@ pub(super) fn prepare_upload_source<R: Runtime>(
         });
     }
 
-    let importer = app_handle.state::<AndroidUploadFileImporter<R>>();
-    let imported = importer
-        .handle
-        .run_mobile_plugin::<AndroidImportedUploadPath>(
-            "importFile",
-            serde_json::json!({ "uri": file_path }),
-        )
-        .map_err(|e| format!("Failed to import selected file: {e}"))?;
-    let imported_path = std::path::PathBuf::from(imported.path);
-    if !imported_path.is_file() {
-        return Err("Selected path is not a file".to_string());
-    }
-
-    Ok(PreparedUploadSource {
-        path: imported_path,
-        display_name: Some(imported.display_name),
-        cleanup_on_drop: true,
-    })
-}
-
-#[cfg(not(target_os = "android"))]
-pub(super) fn prepare_upload_source<R: Runtime>(
-    _app_handle: &tauri::AppHandle<R>,
-    file_path: String,
-) -> Result<PreparedUploadSource, String> {
-    let source = std::path::PathBuf::from(file_path);
-    if !source.is_file() {
-        return Err("Selected path is not a file".to_string());
-    }
-
-    Ok(PreparedUploadSource {
-        path: source,
-        display_name: None,
-        cleanup_on_drop: false,
-    })
-}
-
-#[cfg(target_os = "android")]
-pub(super) fn prepare_upload_directory_source<R: Runtime>(
-    app_handle: &tauri::AppHandle<R>,
-    directory_path: String,
-) -> Result<PreparedUploadSource, String> {
-    let source = std::path::PathBuf::from(&directory_path);
-    if source.is_dir() {
-        return Ok(PreparedUploadSource {
-            path: source,
-            display_name: None,
-            cleanup_on_drop: false,
-        });
-    }
-
-    let importer = app_handle.state::<AndroidUploadFileImporter<R>>();
-    let imported = importer
-        .handle
-        .run_mobile_plugin::<AndroidImportedUploadPath>(
+    let (method, import_err, kind_err) = if is_directory {
+        (
             "importDirectory",
-            serde_json::json!({ "uri": directory_path }),
+            "Failed to import selected folder",
+            "Selected path is not a directory",
         )
-        .map_err(|e| format!("Failed to import selected folder: {e}"))?;
+    } else {
+        (
+            "importFile",
+            "Failed to import selected file",
+            "Selected path is not a file",
+        )
+    };
+    let importer = app_handle.state::<AndroidUploadFileImporter<R>>();
+    let imported = importer
+        .handle
+        .run_mobile_plugin::<AndroidImportedUploadPath>(method, serde_json::json!({ "uri": path }))
+        .map_err(|e| format!("{import_err}: {e}"))?;
     let imported_path = std::path::PathBuf::from(imported.path);
-    if !imported_path.is_dir() {
-        return Err("Selected path is not a directory".to_string());
+    if !matches_kind(&imported_path) {
+        return Err(kind_err.to_string());
     }
 
     Ok(PreparedUploadSource {
@@ -302,13 +218,24 @@ pub(super) fn prepare_upload_directory_source<R: Runtime>(
 }
 
 #[cfg(not(target_os = "android"))]
-pub(super) fn prepare_upload_directory_source<R: Runtime>(
+fn prepare_upload_path<R: Runtime>(
     _app_handle: &tauri::AppHandle<R>,
-    directory_path: String,
+    path: String,
+    is_directory: bool,
 ) -> Result<PreparedUploadSource, String> {
-    let source = std::path::PathBuf::from(directory_path);
-    if !source.is_dir() {
-        return Err("Selected path is not a directory".to_string());
+    let source = std::path::PathBuf::from(path);
+    let valid = if is_directory {
+        source.is_dir()
+    } else {
+        source.is_file()
+    };
+    if !valid {
+        return Err(if is_directory {
+            "Selected path is not a directory"
+        } else {
+            "Selected path is not a file"
+        }
+        .to_string());
     }
 
     Ok(PreparedUploadSource {
@@ -316,6 +243,20 @@ pub(super) fn prepare_upload_directory_source<R: Runtime>(
         display_name: None,
         cleanup_on_drop: false,
     })
+}
+
+pub(super) fn prepare_upload_source<R: Runtime>(
+    app_handle: &tauri::AppHandle<R>,
+    file_path: String,
+) -> Result<PreparedUploadSource, String> {
+    prepare_upload_path(app_handle, file_path, false)
+}
+
+pub(super) fn prepare_upload_directory_source<R: Runtime>(
+    app_handle: &tauri::AppHandle<R>,
+    directory_path: String,
+) -> Result<PreparedUploadSource, String> {
+    prepare_upload_path(app_handle, directory_path, true)
 }
 
 pub(super) async fn upload_local_file<R: Runtime>(
@@ -378,18 +319,13 @@ pub(super) async fn upload_local_file<R: Runtime>(
         None,
         &file_name,
         0,
-        std::fs::metadata(&source).map(|m| m.len()).unwrap_or(0),
+        source_size,
         "uploading",
         Some("Preparing upload".to_string()),
     );
 
-    let (conn, username, token) = match get_connection_auth(state).await {
-        Ok(auth) => auth,
-        Err(err) => {
-            return Err(err);
-        }
-    };
-    let mut create_resp = match send_action_request(
+    let (conn, username, token) = get_connection_auth(state).await?;
+    let mut create_resp = send_action_request(
         &conn,
         "core.document.create",
         serde_json::json!({
@@ -399,18 +335,12 @@ pub(super) async fn upload_local_file<R: Runtime>(
         &username,
         &token,
     )
-    .await
-    {
-        Ok(response) => response,
-        Err(err) => {
-            return Err(err);
-        }
-    };
+    .await?;
 
     if create_resp.code == 409 && matches!(conflict_strategy, UploadConflictStrategy::KeepBoth) {
         for suffix in 1..=10_000 {
             let candidate = suffixed_upload_name(&file_name, suffix);
-            create_resp = match send_action_request(
+            create_resp = send_action_request(
                 &conn,
                 "core.document.create",
                 serde_json::json!({
@@ -420,13 +350,7 @@ pub(super) async fn upload_local_file<R: Runtime>(
                 &username,
                 &token,
             )
-            .await
-            {
-                Ok(response) => response,
-                Err(err) => {
-                    return Err(err);
-                }
-            };
+            .await?;
             if create_resp.code != 409 {
                 file_name = candidate;
                 break;
@@ -468,32 +392,21 @@ pub(super) async fn upload_local_file<R: Runtime>(
                 });
             }
             (UploadConflictStrategy::Overwrite, Some("document"), Some(document_id)) => {
-                let upload_resp = match send_action_request(
+                let upload_resp = send_action_request(
                     &conn,
                     "core.document.upload",
                     serde_json::json!({ "document_id": document_id }),
                     &username,
                     &token,
                 )
-                .await
-                {
-                    Ok(response) => response,
-                    Err(err) => {
-                        return Err(err);
-                    }
-                };
+                .await?;
 
                 if upload_resp.code != 200 {
                     return Err(format_server_response_error(&upload_resp));
                 }
 
                 overwritten = true;
-                let task_id = match extract_task_id(&upload_resp.data) {
-                    Ok(id) => id,
-                    Err(err) => {
-                        return Err(err);
-                    }
-                };
+                let task_id = extract_task_id(&upload_resp.data)?;
                 (task_id, Some(document_id), false)
             }
             _ => {
@@ -503,12 +416,7 @@ pub(super) async fn upload_local_file<R: Runtime>(
     } else if create_resp.code != 200 {
         return Err(format_server_response_error(&create_resp));
     } else {
-        let task_id = match extract_task_id(&create_resp.data) {
-            Ok(id) => id,
-            Err(err) => {
-                return Err(err);
-            }
-        };
+        let task_id = extract_task_id(&create_resp.data)?;
         let document_id = create_resp
             .data
             .get("id")
@@ -581,39 +489,19 @@ pub(super) async fn upload_local_file<R: Runtime>(
         let transfer_conn = match transfer_session.get(&state.inner).await {
             Ok(conn) => conn,
             Err(error) => {
-                let Some(delay) = upload_retry_delay(&error, retry_attempt) else {
-                    let message = format_transport_error(&error);
-                    emit_file_progress(
-                        app_handle,
-                        &upload_id,
-                        Some(&task_id),
-                        &file_name,
-                        0,
-                        0,
-                        "failed",
-                        Some(message.clone()),
-                    );
-                    return Err(message);
-                };
-
-                retry_attempt += 1;
-                state.upload_tasks.note_retry(&upload_id, retry_attempt);
-                emit_file_progress(
+                handle_upload_retry(
+                    &error,
+                    &mut retry_attempt,
+                    state,
+                    &mut upload_control,
+                    &emit_file_progress,
                     app_handle,
                     &upload_id,
-                    Some(&task_id),
+                    &task_id,
                     &file_name,
-                    0,
-                    0,
-                    "uploading",
-                    Some(format!(
-                        "Server temporarily unavailable; retrying upload (attempt {retry_attempt}/{MAX_UPLOAD_RETRIES})"
-                    )),
-                );
-                tokio::select! {
-                    _ = tokio::time::sleep(delay) => {}
-                    _ = upload_control.changed() => {}
-                }
+                    "Server temporarily unavailable; retrying upload",
+                )
+                .await?;
                 continue;
             }
         };
@@ -645,39 +533,19 @@ pub(super) async fn upload_local_file<R: Runtime>(
                 if upload_control.borrow().is_some() {
                     continue;
                 }
-                let Some(delay) = upload_retry_delay(&error, retry_attempt) else {
-                    let message = format_transport_error(&error);
-                    emit_file_progress(
-                        app_handle,
-                        &upload_id,
-                        Some(&task_id),
-                        &file_name,
-                        0,
-                        0,
-                        "failed",
-                        Some(message.clone()),
-                    );
-                    return Err(message);
-                };
-
-                retry_attempt += 1;
-                state.upload_tasks.note_retry(&upload_id, retry_attempt);
-                emit_file_progress(
+                handle_upload_retry(
+                    &error,
+                    &mut retry_attempt,
+                    state,
+                    &mut upload_control,
+                    &emit_file_progress,
                     app_handle,
                     &upload_id,
-                    Some(&task_id),
+                    &task_id,
                     &file_name,
-                    0,
-                    0,
-                    "uploading",
-                    Some(format!(
-                        "Connection interrupted; resuming upload (attempt {retry_attempt}/{MAX_UPLOAD_RETRIES})"
-                    )),
-                );
-                tokio::select! {
-                    _ = tokio::time::sleep(delay) => {}
-                    _ = upload_control.changed() => {}
-                }
+                    "Connection interrupted; resuming upload",
+                )
+                .await?;
             }
         }
     }
@@ -687,8 +555,8 @@ pub(super) async fn upload_local_file<R: Runtime>(
         &upload_id,
         Some(&task_id),
         &file_name,
-        std::fs::metadata(&source).map(|m| m.len()).unwrap_or(0),
-        std::fs::metadata(&source).map(|m| m.len()).unwrap_or(0),
+        source_size,
+        source_size,
         "completed",
         Some("Upload completed".to_string()),
     );
@@ -701,6 +569,65 @@ pub(super) async fn upload_local_file<R: Runtime>(
         skipped,
         overwritten,
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn handle_upload_retry<R: Runtime>(
+    error: &cfms_core::Error,
+    retry_attempt: &mut u32,
+    state: &AppHandleState,
+    upload_control: &mut tokio::sync::watch::Receiver<Option<UploadInterruption>>,
+    emit_file_progress: &impl Fn(
+        &tauri::AppHandle<R>,
+        &str,
+        Option<&str>,
+        &str,
+        u64,
+        u64,
+        &str,
+        Option<String>,
+    ),
+    app_handle: &tauri::AppHandle<R>,
+    upload_id: &str,
+    task_id: &str,
+    file_name: &str,
+    reason_prefix: &str,
+) -> Result<(), String> {
+    let Some(delay) = upload_retry_delay(error, *retry_attempt) else {
+        let message = format_transport_error(error);
+        emit_file_progress(
+            app_handle,
+            upload_id,
+            Some(task_id),
+            file_name,
+            0,
+            0,
+            "failed",
+            Some(message.clone()),
+        );
+        return Err(message);
+    };
+
+    *retry_attempt += 1;
+    state.upload_tasks.note_retry(upload_id, *retry_attempt);
+    emit_file_progress(
+        app_handle,
+        upload_id,
+        Some(task_id),
+        file_name,
+        0,
+        0,
+        "uploading",
+        Some(format!(
+            "{reason_prefix} (attempt {}/{MAX_UPLOAD_RETRIES})",
+            *retry_attempt
+        )),
+    );
+    tokio::select! {
+        _ = tokio::time::sleep(delay) => {}
+        _ = upload_control.changed() => {}
+    }
+    Ok(())
 }
 
 pub(super) fn upload_interruption_message(reason: UploadInterruption) -> &'static str {
@@ -757,39 +684,17 @@ fn emit_upload_progress<R: Runtime>(
         "skipped" => cfms_core::UploadTaskStatus::Skipped,
         _ => cfms_core::UploadTaskStatus::Uploading,
     };
-    app_handle
-        .state::<AppHandleState>()
-        .upload_tasks
-        .update_progress(
-            upload_id,
-            task_id,
-            file_name,
-            current_bytes,
-            total_bytes,
-            persistent_status,
-            message.clone(),
-        );
+    state.upload_tasks.update_progress(
+        upload_id,
+        task_id,
+        file_name,
+        current_bytes,
+        total_bytes,
+        persistent_status,
+        message.clone(),
+    );
 
     emit_upload_snapshot(app_handle, upload_id);
-    // This event is a notification for mounted file views, not a scheduler callback.
-    if let Some(task) = state.upload_tasks.get(upload_id) {
-        let _ = app_handle.emit(
-            "cfms:upload-progress",
-            UploadProgressEvent {
-                upload_id: task.upload_id,
-                task_id: task.task_id,
-                file_name: task.file_name,
-                current_bytes: task.current_bytes,
-                total_bytes: task.total_bytes,
-                progress: task.progress,
-                status: serde_json::to_value(task.status)
-                    .ok()
-                    .and_then(|v| v.as_str().map(str::to_string))
-                    .unwrap_or_default(),
-                message: task.message,
-            },
-        );
-    }
 }
 
 fn extract_task_id(data: &serde_json::Value) -> Result<String, String> {
@@ -810,14 +715,6 @@ pub(super) fn non_empty_optional(value: Option<String>) -> Option<String> {
             Some(trimmed)
         }
     })
-}
-
-/// Current Unix timestamp in seconds.
-pub(super) fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64
 }
 
 // ---------------------------------------------------------------------------

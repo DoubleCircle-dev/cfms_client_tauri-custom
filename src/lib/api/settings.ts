@@ -1,7 +1,6 @@
 // CFMS Client - typed Tauri IPC wrappers.
 import { invoke } from '@tauri-apps/api/core';
 import type { CaCertificateStatus, CaCertificateUpdateResult, ConnectionSettings, ProtocolVersionSettings } from './types/connection';
-import type { FileEntry } from './types/files';
 import { loadUserPreference, updateUserPreferences } from './preferences';
 import type { SyncOverwriteStrategy } from './types/settings';
 export type { SyncOverwriteStrategy } from './types/settings';
@@ -67,14 +66,6 @@ export async function setSyncGitTrackingEnabled(enabled: boolean): Promise<void>
   });
 }
 
-/** Scan a local directory recursively. */
-export async function scanDirectory(
-  path: string,
-  pattern?: string,
-): Promise<FileEntry[]> {
-  return invoke("scan_directory", { path, pattern: pattern ?? null });
-}
-
 // ---------------------------------------------------------------------------
 // User settings
 // ---------------------------------------------------------------------------
@@ -106,7 +97,7 @@ export async function setRootBackButtonBehavior(behavior: RootBackButtonBehavior
   });
 }
 
-export function normalizeRootBackButtonBehavior(
+function normalizeRootBackButtonBehavior(
   value: string | null | undefined,
 ): RootBackButtonBehavior {
   return value === 'background' ? 'background' : DEFAULT_ROOT_BACK_BUTTON_BEHAVIOR;
@@ -179,11 +170,6 @@ export async function setLocale(language: string): Promise<string> {
   return invoke("set_locale", { language });
 }
 
-/** Translate a backend Fluent message key using the active locale. */
-export async function translateBackend(key: string): Promise<string> {
-  return invoke("translate_backend", { key });
-}
-
 /** Load connection settings that are consumed by backend connections. */
 export async function getConnectionSettings(): Promise<ConnectionSettings> {
   return invoke("get_connection_settings");
@@ -246,5 +232,3 @@ export async function saveGithubToken(token: string): Promise<void> {
 export async function deleteGithubToken(): Promise<void> {
   return invoke('delete_github_token');
 }
-
-// ---------------------------------------------------------------------------

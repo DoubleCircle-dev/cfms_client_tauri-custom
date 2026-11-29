@@ -8,7 +8,7 @@ import { authStore } from '$lib/features/authentication/auth-state.svelte.ts';
 import { serverStateStore } from '$lib/features/connection/connection-state.svelte.ts';
 import { notificationStore } from '$lib/shared/notifications/notifications.svelte.ts';
 import OverviewPage from './OverviewPage.svelte';
-import { stubInstantAnimations } from '../../test/dom-fixtures';
+import { replaceProperty, stubInstantAnimations } from '../../test/dom-fixtures';
 
 const mocks = vi.hoisted(() => ({
   goto: vi.fn(),
@@ -35,6 +35,7 @@ vi.mock('$lib/api', async (original) => ({
 
 beforeEach(() => {
   stubInstantAnimations();
+  replaceProperty(HTMLElement.prototype, 'scrollIntoView', { value: vi.fn() });
   locale.set('en');
   document.documentElement.dataset.reduceMotion = 'true';
   authStore.apply({
@@ -82,20 +83,21 @@ beforeEach(() => {
     favorites: [],
   });
   mocks.searchFiles.mockReset().mockResolvedValue({
-    documents: [
+    items: [
       {
+        type: 'directory',
+        id: 'dir-sys',
+        name: 'System Folder',
+        parent_id: 'parent-folder-1',
+        created_time: 1_791_389_663,
+      },
+      {
+        type: 'document',
         id: 'doc-hello',
         title: 'Hello World',
         parent_id: 'parent-folder-1',
         size: 365_803,
         last_modified: 1_795_586_521,
-      },
-    ],
-    directories: [
-      {
-        id: 'dir-sys',
-        name: 'System Folder',
-        created_time: 1_791_389_663,
       },
     ],
     total_count: 2,
@@ -167,6 +169,7 @@ describe('OverviewPage redesign', () => {
     await tick();
 
     const input = screen.getByRole('combobox') as HTMLInputElement;
+    input.focus();
     await fireEvent.input(input, { target: { value: '122' } });
 
     await vi.waitFor(() => expect(mocks.searchFiles).toHaveBeenCalledOnce());
@@ -190,17 +193,71 @@ describe('OverviewPage redesign', () => {
     await vi.waitFor(() => expect(root.classList.contains('home-overview--preview')).toBe(true));
     expect(container.querySelector('#home-search-preview-list')).not.toBeNull();
 
-    // Submit in search mode: opens the ServerSearchDialog directly on the Home page
+    // Submit in search mode: opens the in-pane ServerSearchView directly on the Home page
     const submitBtn = container.querySelector<HTMLButtonElement>('[data-home-submit]')!;
     await fireEvent.click(submitBtn);
-    await vi.waitFor(() => expect(screen.getByRole('dialog', { name: 'Search Files' })).toBeTruthy());
+    await vi.waitFor(() => expect(container.querySelector('[data-search-back]')).not.toBeNull());
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-search-count]')?.textContent).toContain('2 results'),
+    );
+
+    // Consecutive results sharing parent-folder-1 are merged under one clickable parent heading
+    const groupHeaders = container.querySelectorAll('[data-search-group-header]');
+    expect(groupHeaders).toHaveLength(1);
+    expect(groupHeaders[0].getAttribute('data-search-group-header')).toBe('parent-folder-1');
+
+    // Clicking back returns cleanly to the Overview view
+    await fireEvent.click(container.querySelector<HTMLButtonElement>('[data-search-back]')!);
+    await vi.waitFor(() => expect(container.querySelector('.home-overview')).not.toBeNull());
+  });
+
+  it('only shows the search preview dropdown while the search box is focused', async () => {
+    const { container } = render(OverviewPage);
+    await tick();
+
+    const input = screen.getByRole('combobox') as HTMLInputElement;
+    const root = container.querySelector('.home-overview')!;
+    const panels = container.querySelector('.home-panels')!;
+
+    // Input value without focus does not open the preview dropdown
+    await fireEvent.input(input, { target: { value: '122' } });
+    expect(container.querySelector('#home-search-preview-list')).toBeNull();
+    expect(root.classList.contains('home-overview--preview')).toBe(false);
+    expect(panels.classList.contains('home-panels--hidden')).toBe(false);
+
+    // Focusing the search box opens the dropdown and hides home panels
+    input.focus();
+    await vi.waitFor(() => expect(screen.getByText('Hello World')).toBeTruthy());
+    expect(container.querySelector('#home-search-preview-list')).not.toBeNull();
+    expect(root.classList.contains('home-overview--preview')).toBe(true);
+    expect(panels.classList.contains('home-panels--hidden')).toBe(true);
+
+    // Moving focus to another control inside the search card keeps the dropdown open
+    const submitBtn = container.querySelector<HTMLButtonElement>('[data-home-submit]')!;
+    await fireEvent.focusOut(input, { relatedTarget: submitBtn });
+    expect(container.querySelector('#home-search-preview-list')).not.toBeNull();
+
+    // Leaving focus hides the dropdown, preserves query text, and restores home panels
+    input.blur();
+    await tick();
+    expect(container.querySelector('#home-search-preview-list')).toBeNull();
+    expect(input.value).toBe('122');
+    expect(root.classList.contains('home-overview--preview')).toBe(false);
+    expect(panels.classList.contains('home-panels--hidden')).toBe(false);
+
+    // Refocusing restores the dropdown with the preserved query
+    input.focus();
+    await tick();
+    expect(container.querySelector('#home-search-preview-list')).not.toBeNull();
+    expect(screen.getByText('Hello World')).toBeTruthy();
   });
 
   it('navigates to folder or document parent when clicking a search preview item', async () => {
     render(OverviewPage);
     await tick();
 
-    const input = screen.getByRole('combobox');
+    const input = screen.getByRole('combobox') as HTMLInputElement;
+    input.focus();
     await fireEvent.input(input, { target: { value: '122' } });
     await vi.waitFor(() => expect(screen.getByText('Hello World')).toBeTruthy());
 
@@ -285,6 +342,7 @@ describe('OverviewPage redesign', () => {
       expect(panels.classList.contains('home-panels--hidden')).toBe(false);
       expect(panels.classList.contains('home-panels--collapsed')).toBe(false);
 
+      input.focus();
       await fireEvent.input(input, { target: { value: '111' } });
       expect(panels.classList.contains('home-panels--hidden')).toBe(true);
       expect(panels.classList.contains('home-panels--collapsed')).toBe(false);
@@ -298,5 +356,55 @@ describe('OverviewPage redesign', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('does not select a preview item on hover when pressing Enter to submit search, while ArrowDown + Enter navigates', async () => {
+    const { container } = render(OverviewPage);
+    await tick();
+
+    const input = screen.getByRole('combobox') as HTMLInputElement;
+    const form = container.querySelector<HTMLFormElement>('.home-search-row')!;
+    input.focus();
+    await fireEvent.input(input, { target: { value: '122' } });
+    await vi.waitFor(() => expect(screen.getByText('Hello World')).toBeTruthy());
+
+    const docRow = screen.getByText('Hello World').closest('button')!;
+    await fireEvent.mouseEnter(docRow);
+    await tick();
+
+    expect(input.getAttribute('aria-activedescendant')).toBeNull();
+    expect(docRow.getAttribute('aria-selected')).toBe('false');
+    expect(docRow.classList.contains('search-preview-row--active')).toBe(false);
+
+    const enterEvent = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true, bubbles: true });
+    input.dispatchEvent(enterEvent);
+    await tick();
+    expect(enterEvent.defaultPrevented).toBe(false);
+    expect(mocks.goto).not.toHaveBeenCalled();
+
+    await fireEvent.submit(form);
+    await vi.waitFor(() => expect(container.querySelector('[data-search-back]')).not.toBeNull());
+    expect(mocks.goto).not.toHaveBeenCalled();
+
+    // Return to Overview and verify explicit keyboard selection still navigates on Enter
+    await fireEvent.click(container.querySelector<HTMLButtonElement>('[data-search-back]')!);
+    await vi.waitFor(() => expect(container.querySelector('.home-overview')).not.toBeNull());
+
+    const reopenedInput = screen.getByRole('combobox') as HTMLInputElement;
+    reopenedInput.focus();
+    await tick();
+    await vi.waitFor(() => expect(screen.getByText('System Folder')).toBeTruthy());
+
+    await fireEvent.keyDown(reopenedInput, { key: 'ArrowDown' });
+    await tick();
+    expect(reopenedInput.getAttribute('aria-activedescendant')).toBe('home-search-preview-option-0');
+
+    const navEnterEvent = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true, bubbles: true });
+    reopenedInput.dispatchEvent(navEnterEvent);
+    expect(navEnterEvent.defaultPrevented).toBe(true);
+    await vi.waitFor(() =>
+      expect(mocks.goto).toHaveBeenCalledWith('/home/files?folder=dir-sys&name=System+Folder'),
+    );
+    expect(container.querySelector('[data-search-back]')).toBeNull();
   });
 });

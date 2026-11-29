@@ -12,7 +12,8 @@
 use crate::AppHandleState;
 use crate::commands::browsing::{fetch_all_listing_pages, get_document};
 use crate::commands::shared_helpers::format_transport_error;
-use crate::commands::transfer_helpers::{create_transfer_connection, download_root, unix_now};
+use crate::commands::transfer_helpers::download_root;
+use cfms_core::time::unix_now_secs as unix_now;
 use crate::commands::updates::{update_http_client, updater_proxy_url};
 use cfms_service::transfers::download_queue;
 use rand::RngExt;

@@ -89,7 +89,7 @@ export function escapeCaclString(value: string): string {
   return `"${escaped}"`;
 }
 
-export function unescapeCaclStringLiteral(tokenText: string): string {
+function unescapeCaclStringLiteral(tokenText: string): string {
   if (tokenText.length < 2 || !tokenText.startsWith('"') || !tokenText.endsWith('"')) {
     return tokenText;
   }
@@ -108,7 +108,7 @@ export function unescapeCaclStringLiteral(tokenText: string): string {
   return out;
 }
 
-function childrenOf(node: SyntaxNode): SyntaxNode[] {
+export function childrenOf(node: SyntaxNode): SyntaxNode[] {
   const result: SyntaxNode[] = [];
   let child = node.firstChild;
   while (child) {

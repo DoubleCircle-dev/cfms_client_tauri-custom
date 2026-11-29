@@ -279,7 +279,7 @@ fn resolve_cleanup_roots<R: Runtime>(
     Ok(roots)
 }
 
-fn resolve_download_root<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
+pub(crate) fn resolve_download_root<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
     // Check for an external-storage hint written during normal operation.
     // This is needed because the encrypted user preference cannot be read
     // during startup (DEK is not yet available).

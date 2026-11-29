@@ -31,6 +31,7 @@ import {
   type TwoFactorStatus,
 } from '$lib/api';
 import { dialogStore } from '$lib/shared/ui/dialogs.svelte.ts';
+import type { ManageListEditorData } from '$lib/shared/ui/ManageListEditorDialog.svelte';
 import { copyText } from '$lib/shared/platform/clipboard';
 import { canSetAccountName, canReadAuthentication, canConfigureAuthentication } from '$lib/features/authentication/auth-permissions';
 import { canSetOtherUserAvatar } from '$lib/features/authentication/avatar-permissions';
@@ -39,6 +40,7 @@ import { notificationStore } from "$lib/shared/notifications/notifications.svelt
 import { serverStateStore } from "$lib/features/connection/connection-state.svelte.ts";
 import { createAuditUserPreviewCache } from '$lib/features/authentication/audit-user-preview';
 import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
+import { formatDate as formatSharedDate } from '$lib/shared/format/values';
 import type { ContextMenuItem } from '$lib/shared/ui/context-menu';
 import type { IconName } from '$lib/shared/ui/icons';
 import type { PermissionEntriesEditorData } from '$lib/features/access/permission-entries';
@@ -74,17 +76,6 @@ export type ManageDialogState =
   }
   | { kind: 'group-permissions'; group: ManagedGroup }
   | null;
-
-export interface ListEditorItem {
-  id: string;
-  label?: string;
-  meta?: string;
-}
-
-export interface ListEditorData {
-  items: ListEditorItem[];
-  selected: string[];
-}
 
 /** Per-view workflow; reusable business rules live in features. */
 export function createManagementWorkspace() {
@@ -473,8 +464,8 @@ export function createManagementWorkspace() {
       { type: 'divider' },
       {
         id: 'set-username',
-        label: translator.current('protocol30.changeUsername'),
-        icon: 'edit',
+        label: translator.current('manage.changeUsername'),
+        icon: 'mention',
         onSelect: () => handleSetUsername(user),
         disabled: disabled || !canChangeUsername(user),
         requiresElevation: !elevated,
@@ -482,7 +473,7 @@ export function createManagementWorkspace() {
       {
         id: 'set-nickname',
         label: translator.current('manage.changeNickname'),
-        icon: 'edit',
+        icon: 'scanPerson',
         onSelect: () => handleRenameUser(user),
         disabled: disabled || !canChangeNickname(user),
       },
@@ -590,7 +581,7 @@ export function createManagementWorkspace() {
     try {
       users = await listUsers();
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
       users = [];
     } finally {
       loadingUsers = false;
@@ -604,7 +595,7 @@ export function createManagementWorkspace() {
     try {
       groups = await listGroups();
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
       groups = [];
     } finally {
       loadingGroups = false;
@@ -660,7 +651,7 @@ export function createManagementWorkspace() {
         if (direction === 'previous') auditPageIndex = Math.max(0, auditPageIndex - 1);
       }
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
       auditLoadFailed = true;
       auditEntries = [];
       auditNextCursor = null;
@@ -842,7 +833,7 @@ export function createManagementWorkspace() {
     activeDialog = { kind: 'group-permissions', group };
   }
 
-  async function loadUserGroupEditorData(user: ManagedUser): Promise<ListEditorData> {
+  async function loadUserGroupEditorData(user: ManagedUser): Promise<ManageListEditorData> {
     const [allGroups, userInfo] = await Promise.all([
       listGroups(),
       getUserInfo({ userId: user.user_id }),
@@ -902,7 +893,7 @@ export function createManagementWorkspace() {
       } catch (err) {
         activeDialog = null;
         notificationStore.error(translator.current('manage.passwordChangedTwoFactorFailed', {
-          values: { username: user.username, error: formatError(err) },
+          values: { username: user.username, error: formatUserFacingError(err) },
         }));
         return;
       }
@@ -1026,7 +1017,7 @@ export function createManagementWorkspace() {
     try {
       await action();
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
     } finally {
       busyKey = null;
     }
@@ -1037,18 +1028,7 @@ export function createManagementWorkspace() {
   }
 
   function formatDate(ts: number | null | undefined) {
-    if (!ts || ts < 0) return '-';
-    return new Date(ts * 1000).toLocaleString();
-  }
-
-  function formatValue(value: unknown) {
-    if (value === null || value === undefined || value === '') return '-';
-    if (typeof value === 'string') return value;
-    return JSON.stringify(value);
-  }
-
-  function formatError(err: unknown) {
-    return formatUserFacingError(err);
+    return formatSharedDate(ts, '-');
   }
 
   return {
@@ -1183,5 +1163,3 @@ export function createManagementWorkspace() {
   };
 
 }
-
-export type ManagementWorkspaceController = ReturnType<typeof createManagementWorkspace>;

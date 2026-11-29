@@ -40,7 +40,6 @@ pub(crate) use wiring::{
 /// ```ignore
 /// .invoke_handler(custom::invoke_handler![
 ///     window_backdrop::set_window_backdrop,
-///     commands::greet,
 /// ])
 /// ```
 ///
@@ -64,6 +63,8 @@ macro_rules! invoke_handler {
             $crate::commands::browsing::move_download_file,
             $crate::commands::browsing::create_download_placeholder,
             $crate::commands::browsing::list_download_files,
+            $crate::commands::browsing::ensure_download_subdirectory,
+            $crate::commands::browsing::resolve_node_path,
             $crate::commands::browsing::download_git_present,
             $crate::commands::browsing::download_git_init,
             $crate::commands::browsing::download_git_commit,

@@ -1,12 +1,5 @@
 import type { CursorPageMeta } from './common';
 
-export interface FileEntry {
-  path: string;
-  size: number;
-  is_dir: boolean;
-  modified: number | null;
-}
-
 /** A directory/folder entry returned by the server's list_directory action. */
 export interface ServerDirectoryEntry {
   id: string;
@@ -22,10 +15,6 @@ export interface ServerDocumentEntry {
   last_modified: number | null;
   sha256?: string | null;
 }
-
-export type DirectoryListingItem =
-  | ({ type: "directory" } & ServerDirectoryEntry)
-  | ({ type: "document" } & ServerDocumentEntry);
 
 export interface ServerDocumentMetadata {
   tags: string[];
@@ -87,8 +76,7 @@ export type SearchResultItem =
   | ({ type: "document" } & SearchDocumentEntry);
 
 export interface SearchFilesResponse extends CursorPageMeta {
-  documents: SearchDocumentEntry[];
-  directories: SearchDirectoryEntry[];
+  items: SearchResultItem[];
   total_count: number;
 }
 
@@ -107,16 +95,6 @@ export interface DeletedDocumentEntry {
 export interface DeletedItemsResponse {
   folders: DeletedDirectoryEntry[];
   documents: DeletedDocumentEntry[];
-}
-
-export interface FileMetadata {
-  file_size: number | null;
-  chunk_size: number;
-  total_chunks: number;
-}
-
-export interface NodeLookupResponse {
-  node_ids: string[];
 }
 
 export interface FileShortcutValidationResult {
