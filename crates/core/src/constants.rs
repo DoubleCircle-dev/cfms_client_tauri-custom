@@ -8,7 +8,7 @@
 // Protocol version
 // ---------------------------------------------------------------------------
 /// Exact wire-protocol version required by this client.
-pub const PROTOCOL_VERSION: u32 = 30;
+pub const PROTOCOL_VERSION: u32 = 31;
 
 /// Oldest wire-protocol version supported by this client.
 ///
@@ -68,6 +68,9 @@ pub fn normalize_min_protocol_version_override(raw: Option<u32>) -> Option<u32> 
         None
     }
 }
+
+/// Maximum CACL DACL source text length accepted by the server (`DACL_SOURCE_MAX_LENGTH`).
+pub const DACL_SOURCE_MAX_LENGTH: usize = 65_536;
 
 /// Protocol 25 conclusion codes returned when a file task cannot be claimed.
 pub mod file_task_claim_code {
@@ -169,10 +172,10 @@ mod tests {
     }
 
     #[test]
-    fn supports_only_protocol_thirty() {
-        assert!(is_supported_protocol_version(30));
-        assert!(!is_supported_protocol_version(29));
-        assert!(!is_supported_protocol_version(31));
+    fn supports_only_protocol_thirty_one() {
+        assert!(is_supported_protocol_version(31));
+        assert!(!is_supported_protocol_version(32));
+        assert!(!is_supported_protocol_version(30));
         assert!(!is_supported_protocol_version(27));
         assert!(!is_supported_protocol_version(28));
     }

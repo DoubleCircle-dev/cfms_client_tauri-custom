@@ -16,7 +16,6 @@ import {
   setUserNickname,
   setLockdown,
   unlockAuthLockouts,
-  updateUserBlock,
   viewAuditLogs,
 } from './admin';
 
@@ -156,19 +155,12 @@ describe('admin API', () => {
       status: true,
       reason: '  incident  ',
     });
-
-    invokeMock.mockResolvedValueOnce({ block_id: 'block-1', reason: null });
-    await updateUserBlock('block-1', null);
-    expect(invokeMock).toHaveBeenLastCalledWith('update_user_block', {
-      blockId: 'block-1',
-      reason: null,
-    });
   });
 
   it('passes exact audit action filters through Tauri IPC and normalizes page defaults', async () => {
     invokeMock.mockResolvedValue({ entries: [{ id: 'audit-1', action: 'login' }] });
 
-    await expect(viewAuditLogs('cursor-1', 50, ['login', 'extension_action'])).resolves.toMatchObject({
+    await expect(viewAuditLogs('cursor-1', 50, ['login', 'extension_action'], ['core.audit.entry.list'])).resolves.toMatchObject({
       entries: [{ id: 'audit-1', action: 'login' }],
       page_size: 50,
       next_cursor: null,
@@ -178,6 +170,14 @@ describe('admin API', () => {
       cursor: 'cursor-1',
       pageSize: 50,
       filters: ['login', 'extension_action'],
+      excludeFilters: ['core.audit.entry.list'],
+    });
+    await viewAuditLogs();
+    expect(invokeMock).toHaveBeenLastCalledWith('view_audit_logs', {
+      cursor: null,
+      pageSize: 128,
+      filters: [],
+      excludeFilters: [],
     });
   });
 

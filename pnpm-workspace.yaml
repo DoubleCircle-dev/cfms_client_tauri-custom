@@ -1,4 +1,8 @@
+overrides:
+  "@lezer/common": "1.5.7"
+
 allowBuilds:
+  codemirror-lang-cacl: true
   es5-ext: true
   esbuild: true
   puppeteer: true

@@ -12,7 +12,6 @@
   import Icon from '$lib/shared/ui/Icon.svelte';
   import ModalFrame from '$lib/shared/ui/ModalFrame.svelte';
   import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
-  import BlockUserDialog from '$lib/features/administration/BlockUserDialog.svelte';
   import ManageListEditorDialog from '$lib/shared/ui/ManageListEditorDialog.svelte';
   import PermissionEntriesDialog from '$lib/features/access/PermissionEntriesDialog.svelte';
   import ResetUserPasswordDialog from '$lib/features/authentication/ResetUserPasswordDialog.svelte';
@@ -25,6 +24,7 @@
   import { createManagementWorkspace } from './ManagementWorkspace.svelte.ts';
   const outlinedId = $props.id();
   const workspace = createManagementWorkspace();
+  const auditFilterSides = ['include', 'exclude'] as const;
 </script>
 
 <div class="workspace-page space-y-4 p-[clamp(1rem,3.75vw,1.5rem)]" class:workspace-page--settings={workspace.isAdmin && workspace.activeTab === 'settings'}>
@@ -173,8 +173,6 @@
                   {@render ActionButton('passwordReset', $t('manage.resetPassword'), () => workspace.handleResetPassword(user), !workspace.canResetPassword(user) || workspace.busyKey !== null)}
                   {#if workspace.canReadUserAuthentication(user)}{@render ActionButton('passkey', $t('authManagement.title'), () => { workspace.activeDialog = { kind: 'user-authentication', user }; }, workspace.busyKey !== null)}{/if}
                   {@render ActionButton('manageAccounts', $t('manage.accountManagement'), () => workspace.handleManageAccount(user), (!workspace.canManageUserStatus && !workspace.canManage2fa && !workspace.canReadUserAuthentication(user)) || workspace.busyKey !== null)}
-                  {@render ActionButton('block', $t('manage.blockUser'), () => workspace.handleBlockUser(user), !workspace.canBlock || workspace.busyKey !== null)}
-                  {@render ActionButton('manageAccounts', $t('manage.viewBlocks'), () => workspace.handleListBlocks(user), !workspace.canListBlocks || workspace.busyKey !== null)}
                   {@render ActionButton('delete', $t('common.delete'), () => workspace.handleDeleteUser(user), workspace.busyKey !== null, true)}
                 </div>
                 {#if workspace.expandedActionRow === actionKey}
@@ -189,8 +187,6 @@
                       {@render ActionButton('passwordReset', $t('manage.resetPassword'), () => workspace.handleResetPassword(user), !workspace.canResetPassword(user) || workspace.busyKey !== null)}
                       {#if workspace.canReadUserAuthentication(user)}{@render ActionButton('passkey', $t('authManagement.title'), () => { workspace.activeDialog = { kind: 'user-authentication', user }; }, workspace.busyKey !== null)}{/if}
                       {@render ActionButton('manageAccounts', $t('manage.accountManagement'), () => workspace.handleManageAccount(user), (!workspace.canManageUserStatus && !workspace.canManage2fa && !workspace.canReadUserAuthentication(user)) || workspace.busyKey !== null)}
-                      {@render ActionButton('block', $t('manage.blockUser'), () => workspace.handleBlockUser(user), !workspace.canBlock || workspace.busyKey !== null)}
-                      {@render ActionButton('manageAccounts', $t('manage.viewBlocks'), () => workspace.handleListBlocks(user), !workspace.canListBlocks || workspace.busyKey !== null)}
                       {@render ActionButton('delete', $t('common.delete'), () => workspace.handleDeleteUser(user), workspace.busyKey !== null, true)}
                     </div>
                   </div>
@@ -308,7 +304,7 @@
           <div class="flex items-center gap-2">
             <AuditLogFilter
               availableActions={workspace.auditKnownActions}
-              selectedActions={workspace.auditFilters}
+              filters={workspace.auditFilters}
               disabled={!workspace.canViewLogs || workspace.loadingLogs}
               onApply={workspace.applyAuditFilters}
             />
@@ -349,38 +345,59 @@
           </div>
         </div>
 
-        {#if workspace.canViewLogs && workspace.auditFilters.length > 0}
+        {#if workspace.canViewLogs}
           <div class="audit-active-filters" aria-label={$t('manage.auditActiveFilters')}>
-            <span class="audit-active-filters__label">
-              <Icon name="filterList" size="16px" />
-              {$t('manage.auditFilteringBy')}
-            </span>
-            <div class="audit-filter-chips">
-              {#each workspace.auditFilters as action (action)}
-                <span class="audit-filter-chip">
-                  <code>{action}</code>
-                  <FluentButton data-fluent-owner="routes-home-manage-page"
-                    type="button"
-                    aria-label={$t('manage.auditFilterRemove', { values: { action } })}
-                    disabled={workspace.loadingLogs}
-                    onclick={() => workspace.removeAuditFilter(action)}
-                    appearance="subtle"
-                    iconOnly
-                  >
-                    <Icon name="close" size="14px" />
-                  </FluentButton>
+            {#each auditFilterSides as side}
+              {#if workspace.auditFilters[side].length > 0}
+                <div class="audit-filter-group" role="group" aria-label={$t(side === 'include' ? 'manage.auditInclude' : 'manage.auditExclude')}>
+                <span class="audit-active-filters__label">
+                  <Icon name="filterList" size="16px" />
+                  {$t(side === 'include' ? 'manage.auditInclude' : 'manage.auditExclude')}
                 </span>
-              {/each}
+                <div class="audit-filter-chips">
+                  {#each workspace.auditFilters[side] as action (action)}
+                    <span class="audit-filter-chip">
+                      <code>{action}</code>
+                      <FluentButton data-fluent-owner="routes-home-manage-page" type="button"
+                        aria-label={$t(side === 'include' ? 'manage.auditFilterRemoveInclude' : 'manage.auditFilterRemoveExclude', { values: { action } })}
+                        disabled={workspace.loadingLogs} onclick={() => workspace.removeAuditFilter(side, action)}
+                        appearance="subtle" iconOnly>
+                        <Icon name="close" size="14px" />
+                      </FluentButton>
+                    </span>
+                  {/each}
+                </div>
+                </div>
+              {/if}
+            {/each}
+            <div class="audit-active-filters__actions">
+              {#if workspace.hasAuditFilters}
+                <FluentButton data-fluent-owner="routes-home-manage-page"
+                  type="button"
+                  disabled={workspace.loadingLogs}
+                  aria-label={$t('manage.auditFilterClearAll')}
+                  title={$t('manage.auditFilterClearAll')}
+                  onclick={() => workspace.applyAuditFilters({ include: [], exclude: [] })}
+                  appearance="subtle"
+                  class="audit-filter-action"
+                  iconOnly
+                >
+                  <Icon name="eraser" size="18px" />
+                </FluentButton>
+              {/if}
+              <FluentButton data-fluent-owner="routes-home-manage-page"
+                type="button"
+                disabled={workspace.loadingLogs || workspace.auditFiltersAreDefault}
+                aria-label={$t('manage.auditFilterRestoreDefaults')}
+                title={$t('manage.auditFilterRestoreDefaults')}
+                onclick={workspace.restoreAuditDefaults}
+                appearance="subtle"
+                class="audit-filter-action"
+                iconOnly
+              >
+                <Icon name="tagReset" size="18px" />
+              </FluentButton>
             </div>
-            <FluentButton data-fluent-owner="routes-home-manage-page"
-              type="button"
-              disabled={workspace.loadingLogs}
-              onclick={() => workspace.applyAuditFilters([])}
-              appearance="subtle"
-              class="audit-filter-clear"
-            >
-              {$t('manage.auditFilterClearAll')}
-            </FluentButton>
           </div>
         {/if}
 
@@ -390,16 +407,26 @@
           </p>
         {:else if workspace.loadingLogs}
           {@render LoadingRow()}
+        {:else if workspace.auditLoadFailed}
+          <div class="audit-filter-empty" role="alert">
+            <p>{$t('manage.auditLoadFailed')}</p>
+            <FluentButton data-fluent-owner="routes-home-manage-page" type="button" appearance="subtle"
+              onclick={() => workspace.loadAuditLogPage(null, 'reset')}>
+              <Icon name="refresh" size="16px" />
+              {$t('common.retry')}
+            </FluentButton>
+          </div>
         {:else if workspace.auditEntries.length === 0}
-          {#if workspace.auditFilters.length > 0}
+          {#if workspace.hasAuditFilters}
             <div class="audit-filter-empty">
               <span class="audit-filter-empty__icon"><Icon name="filterList" size="22px" /></span>
               <p>{$t('manage.noAuditLogsMatchingFilters')}</p>
               <FluentButton data-fluent-owner="routes-home-manage-page"
                 type="button"
-                onclick={() => workspace.applyAuditFilters([])}
+                onclick={() => workspace.applyAuditFilters({ include: [], exclude: [] })}
                 appearance="subtle"
               >
+                <Icon name="eraser" size="16px" />
                 {$t('manage.auditFilterClearAll')}
               </FluentButton>
             </div>
@@ -614,12 +641,6 @@
       {/if}
     </div>
   </ModalFrame>
-{:else if workspace.activeDialog?.kind === 'block-user'}
-  <BlockUserDialog
-    username={workspace.activeDialog.user.username}
-    onSave={workspace.saveActiveBlockUser}
-    onClose={() => (workspace.activeDialog = null)}
-  />
 {:else if workspace.activeDialog?.kind === 'group-permissions'}
   <PermissionEntriesDialog
     title={$t('manage.editGroupPermissionsTitle', { values: { group: workspace.activeDialog.group.name } })}
@@ -646,78 +667,6 @@
           <span class="text-md3-on-surface break-words">{row.value || '-'}</span>
         </div>
       {/each}
-    </div>
-  </ModalFrame>
-{/if}
-
-{#if workspace.blocksDialog}
-  <ModalFrame
-    title={$t('manage.blocksFor', { values: { username: workspace.blocksDialog.username } })}
-    maxWidth="max-w-2xl"
-    resizable
-    maximizable
-    minWidth={480}
-    minHeight={360}
-    closeLabel={$t('common.close')}
-    onClose={() => (workspace.blocksDialog = null)}
-  >
-    <div class="h-full max-h-[70vh] space-y-3 overflow-auto p-5">
-      {#if workspace.blocksDialog.blocks.length === 0}
-        <p class="text-sm text-md3-on-surface-variant">{$t('manage.noActiveBlocks')}</p>
-      {:else}
-        {#each workspace.blocksDialog.blocks as block (block.block_id)}
-          <div class="border border-md3-outline rounded-xl p-3 space-y-2">
-            <div class="flex items-start justify-between gap-3">
-              <div class="min-w-0">
-                <p class="text-sm font-medium text-md3-on-surface truncate">
-                  {$t('manage.blockRecordTitle', {
-                    values: {
-                      types: workspace.formatList(block.block_types),
-                      target: workspace.formatBlockTarget(block),
-                    },
-                  })}
-                </p>
-                <p class="text-xs text-md3-on-surface-variant break-all">
-                  {$t('manage.idWithValue', { values: { id: block.block_id } })}
-                </p>
-              </div>
-              <div class="flex flex-none gap-1.5">
-                <FluentButton data-fluent-owner="routes-home-manage-page"
-                  onclick={() => workspace.handleEditBlockReason(block)}
-                  disabled={workspace.busyKey !== null}
-                  type="button"
-                  appearance="subtle"
-                  class="px-3 py-1 text-xs rounded bg-md3-primary-container text-md3-on-primary-container  disabled:opacity-50"
-                >
-                  {$t('common.edit')}
-                </FluentButton>
-                <FluentButton data-fluent-owner="routes-home-manage-page"
-                  onclick={() => workspace.handleUnblock(block.block_id)}
-                  disabled={workspace.busyKey !== null}
-                  type="button"
-                  appearance="subtle"
-                  tone="danger"
-                  class="px-3 py-1 text-xs rounded bg-md3-error-container\n                         text-md3-on-error-container  disabled:opacity-50"
-                >
-                  {$t('files.revoke')}
-                </FluentButton>
-              </div>
-            </div>
-            <p class="text-xs text-md3-on-surface-variant">
-              {$t('manage.blockRecordPeriod', {
-                values: {
-                  created: workspace.formatDate(block.timestamp),
-                  start: workspace.formatDate(block.not_before),
-                  end: block.not_after === -1 ? $t('manage.permanent') : workspace.formatDate(block.not_after),
-                },
-              })}
-            </p>
-            <p class="whitespace-pre-wrap break-words text-xs text-md3-on-surface-variant">
-              {$t('manage.blockRecordReason', { values: { reason: block.reason ?? $t('manage.noReason') } })}
-            </p>
-          </div>
-        {/each}
-      {/if}
     </div>
   </ModalFrame>
 {/if}
@@ -750,8 +699,8 @@
     onclick={onClick}
     {disabled}
     appearance="subtle"
-    tone="danger"
-    class={"p-1.5 rounded transition-colors disabled:cursor-not-allowed disabled:opacity-40\n           " + (danger
+    tone={danger ? 'danger' : 'neutral'}
+    class={"manage-icon-action rounded transition-colors disabled:cursor-not-allowed disabled:opacity-40\n           " + (danger
              ? 'text-md3-error hover:bg-md3-error-container/40'
              : 'text-md3-on-surface-variant hover:bg-md3-primary-container/40 hover:text-md3-primary-emphasis')}
     iconOnly
@@ -882,6 +831,15 @@
     font-weight: 600;
   }
 
+  .audit-filter-group {
+    display: flex;
+    flex: 1 1 24rem;
+    min-width: 0;
+    max-width: 100%;
+    align-items: center;
+    gap: 8px;
+  }
+
   .audit-filter-chips {
     display: flex;
     min-width: 0;
@@ -925,26 +883,43 @@
     background: color-mix(in srgb, var(--color-md3-on-primary-container) 12%, transparent);
   }
 
-  .audit-filter-chip :global(:is(button[data-fluent-owner="routes-home-manage-page"], .cfms-button[data-fluent-owner="routes-home-manage-page"]):is(:disabled, [disabled])),
-  :global(.audit-filter-clear[data-fluent-owner="routes-home-manage-page"]:is(:disabled, [disabled])) {
-    cursor: not-allowed;
-    opacity: 0.45;
+  .audit-active-filters__actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    margin-inline-start: auto;
   }
 
-  :global(.audit-filter-clear[data-fluent-owner="routes-home-manage-page"]) {
-    min-height: 1.9rem;
+  .audit-filter-chip :global(:is(button[data-fluent-owner="routes-home-manage-page"], .cfms-button[data-fluent-owner="routes-home-manage-page"]):is(:disabled, [disabled])),
+  :global(.audit-filter-action[data-fluent-owner="routes-home-manage-page"]:is(:disabled, [disabled])) {
+    cursor: not-allowed;
+    opacity: 0.42;
+  }
+
+  :global(.audit-filter-action[data-fluent-owner="routes-home-manage-page"]),
+  :global(.manage-icon-action[data-fluent-owner="routes-home-manage-page"]) {
+    display: inline-flex;
     flex: none;
-    border-radius: 5px;
-    padding: 0.25rem 0.5rem;
-    color: var(--color-md3-on-surface-variant);
-    font-size: 12px;
-    font-weight: 600;
+    inline-size: 32px;
+    min-inline-size: 32px;
+    max-inline-size: 32px;
+    block-size: 32px;
+    min-block-size: 32px;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+  }
+
+  :global(.audit-filter-action[data-fluent-owner="routes-home-manage-page"]) {
+    border-radius: var(--borderRadiusMedium);
+    color: var(--colorNeutralForeground2);
     transition: background-color 120ms ease, color 120ms ease;
   }
 
-  :global(.audit-filter-clear[data-fluent-owner="routes-home-manage-page"]:hover:not(:is(:disabled, [disabled]))) {
-    color: var(--color-md3-on-surface);
-    background: var(--color-md3-surface-container-high);
+  :global(.audit-filter-action[data-fluent-owner="routes-home-manage-page"]:hover:not(:is(:disabled, [disabled]))) {
+    color: var(--colorNeutralForeground1);
+    background: var(--colorNeutralBackground1Hover);
   }
 
   .audit-filter-empty {
@@ -983,11 +958,11 @@
     background: var(--color-md3-primary-container);
     font-size: 12px;
     font-weight: 600;
-    transition: filter 120ms ease, transform 120ms ease;
+    transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
   }
 
   .audit-filter-empty :global(:is(button[data-fluent-owner="routes-home-manage-page"], .cfms-button[data-fluent-owner="routes-home-manage-page"]):hover) {
-    filter: none;
+    background: color-mix(in srgb, var(--color-md3-primary-container) 84%, currentColor 12%);
   }
 
   .audit-filter-empty :global(:is(button[data-fluent-owner="routes-home-manage-page"], .cfms-button[data-fluent-owner="routes-home-manage-page"]):active) {
@@ -1000,16 +975,26 @@
     }
 
     .audit-filter-chip :global(:is(button[data-fluent-owner="routes-home-manage-page"], .cfms-button[data-fluent-owner="routes-home-manage-page"])),
-    :global(.audit-filter-clear[data-fluent-owner="routes-home-manage-page"]),
+    :global(.audit-filter-action[data-fluent-owner="routes-home-manage-page"]),
+    :global(.manage-icon-action[data-fluent-owner="routes-home-manage-page"]),
     .audit-filter-empty :global(:is(button[data-fluent-owner="routes-home-manage-page"], .cfms-button[data-fluent-owner="routes-home-manage-page"])) {
       min-width: 2.75rem;
       min-height: 2.75rem;
+    }
+
+    :global(.audit-filter-action[data-fluent-owner="routes-home-manage-page"]),
+    :global(.manage-icon-action[data-fluent-owner="routes-home-manage-page"]) {
+      inline-size: 44px;
+      min-inline-size: 44px;
+      max-inline-size: 44px;
+      block-size: 44px;
+      min-block-size: 44px;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .audit-filter-chip :global(:is(button[data-fluent-owner="routes-home-manage-page"], .cfms-button[data-fluent-owner="routes-home-manage-page"])),
-    :global(.audit-filter-clear[data-fluent-owner="routes-home-manage-page"]),
+    :global(.audit-filter-action[data-fluent-owner="routes-home-manage-page"]),
     .audit-filter-empty :global(:is(button[data-fluent-owner="routes-home-manage-page"], .cfms-button[data-fluent-owner="routes-home-manage-page"])) {
       transition: none;
     }

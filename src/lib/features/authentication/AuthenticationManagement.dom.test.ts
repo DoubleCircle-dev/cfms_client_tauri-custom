@@ -4,18 +4,19 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authStore } from "$lib/features/authentication/auth-state.svelte.ts";
 import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-import type { AuthPolicy } from '$lib/api';
+import type { AuthPolicy, UserAuthentication } from '$lib/api';
 import AuthenticationManagement from '$lib/features/authentication/AuthenticationManagement.svelte';
 import { dialogStore } from '$lib/shared/ui/dialogs.svelte.ts';
 
-const mocks = vi.hoisted(() => ({ inventory: vi.fn(), policies: vi.fn(), register: vi.fn(), update: vi.fn(), remove: vi.fn(), totp: vi.fn(), setup: vi.fn(), verify: vi.fn(), cancel: vi.fn(), changePassword: vi.fn(), reset: vi.fn(), clear: vi.fn(), goto: vi.fn() }));
+const mocks = vi.hoisted(() => ({ inventory: vi.fn(), policies: vi.fn(), register: vi.fn(), generate: vi.fn(), managedKeys: vi.fn(), update: vi.fn(), remove: vi.fn(), totp: vi.fn(), setup: vi.fn(), verify: vi.fn(), cancel: vi.fn(), changePassword: vi.fn(), reset: vi.fn(), clear: vi.fn(), goto: vi.fn() }));
 vi.mock('$lib/api', async (importOriginal) => ({
   ...await importOriginal<typeof import('$lib/api')>(),
   getTwoFactorStatus: mocks.totp, changePassword: mocks.changePassword, clearAuthSession: mocks.clear,
   setupTwoFactor: mocks.setup, validateTwoFactor: mocks.verify, cancelTwoFactorSetup: mocks.cancel,
   resetUserPassword: mocks.reset,
   getUserAuthentication: mocks.inventory, setUserAuthPolicies: mocks.policies,
-  registerUserAuthPublicKey: mocks.register, updateUserAuthPublicKey: mocks.update, deleteUserAuthPublicKey: mocks.remove,
+  registerUserAuthPublicKey: mocks.register, generateUserAuthPublicKey: mocks.generate, getManagedAuthKeys: mocks.managedKeys,
+  updateUserAuthPublicKey: mocks.update, deleteUserAuthPublicKey: mocks.remove,
 }));
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: mocks.goto }));
 vi.mock('$lib/shared/motion/transitions', () => ({ flyScale: () => ({ duration: 0 }) }));
@@ -25,9 +26,12 @@ vi.mock('svelte-i18n', () => ({ _: { subscribe(run: (t: (key: string) => string)
 beforeEach(stubInstantAnimations);
 
 const userId = 'aabbccdd-0000-4000-8000-000000000001';
-const inventory = (escalation: AuthPolicy = { revision: 0, chains: [] }) => ({
+const inventory = (escalation: AuthPolicy = { revision: 0, chains: [] }): UserAuthentication => ({
   user_id: userId,
-  methods: { password: { purposes: ['login', 'mfa', 'escalation'] }, publickey: { purposes: ['login', 'mfa', 'escalation'] } },
+  methods: {
+    password: { purposes: ['login', 'mfa', 'escalation'], schema: null, category: 'knowledge', throttle_factor: 'password' },
+    publickey: { purposes: ['login', 'mfa', 'escalation'], schema: null, category: 'possession', throttle_factor: 'publickey' },
+  },
   credentials: [{ method: 'password', credential_id: 'password-id', active: true, label: 'Password', key_identity: null }],
   policies: { login: { revision: 3, chains: [[{ method: 'password', credential_ids: ['password-id'] }]] }, mfa: { revision: 0, chains: [] }, escalation },
 });
@@ -35,6 +39,7 @@ const inventory = (escalation: AuthPolicy = { revision: 0, chains: [] }) => ({
 beforeEach(() => {
   authStore.apply({ user_id: userId, username: 'alice', nickname: 'Alice', has_token: true, token_exp: 2e9, escalation_exp: Date.now() / 1000 + 300, permissions: ['super_configure_auth_methods', 'super_list_user_auth_methods'], groups: [] });
   mocks.inventory.mockResolvedValue(inventory());
+  mocks.managedKeys.mockResolvedValue({ storageAvailable: true, hardwareBacked: true, boundKeys: [], rescueKeys: [] });
   mocks.totp.mockResolvedValue({ configured: false, enabled: false, backup_codes_count: 0 });
   mocks.setup.mockResolvedValue({ secret: 'SECRET', provisioning_uri: 'otpauth://totp/account', backup_codes: ['recovery-code'] });
   mocks.verify.mockResolvedValue(undefined);
@@ -138,6 +143,98 @@ describe('authentication management', () => {
     expect(await screen.findByText('Work key')).toBeTruthy();
     expect(mocks.policies).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'authManagement.savePolicies' })).toBeNull();
+  });
+
+  it('generates a device-managed public key when secure storage is available and disables generation when unavailable', async () => {
+    mocks.generate.mockResolvedValue({ credential_id: 'gen-id', fingerprint: 'fp-generated', label: 'Device TPM Key', key_id: 'k1', hardware_backed: true, algorithm: 'ecdsa-sha2-nistp256' });
+    mocks.managedKeys
+      .mockResolvedValueOnce({ storageAvailable: true, hardwareBacked: true, boundKeys: [], rescueKeys: [] })
+      .mockResolvedValueOnce({
+        storageAvailable: true,
+        hardwareBacked: true,
+        boundKeys: [{ keyId: 'k1', label: 'Device TPM Key', algorithm: 'ecdsa-sha2-nistp256', fingerprint: 'fp-generated', hardwareBacked: true, serverAddress: 'example.test:443', username: 'alice', credentialId: 'gen-id', createdAt: 1 }],
+        rescueKeys: [],
+      });
+    const view = render(AuthenticationManagement);
+    await screen.findByRole('heading', { name: 'authentication.password' });
+    await fireEvent.click(screen.getByRole('button', { name: 'authManagement.addKey' }));
+    const hwHelp = screen.getByText('authManagement.generateHardwareHelp');
+    expect(hwHelp).toBeTruthy();
+    expect(hwHelp.closest('.auth-generate-copy')?.querySelector('[data-icon="vault"]')).toBeTruthy();
+    await fireEvent.input(screen.getByLabelText('authManagement.keyLabel'), { target: { value: 'Device TPM Key' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'authManagement.generateKey' }));
+    await waitFor(() => expect(mocks.generate).toHaveBeenCalledWith('Device TPM Key'));
+    expect(await screen.findByText('Device TPM Key')).toBeTruthy();
+    const hwBadge = (await screen.findByText('authManagement.managedHardwareKeyBadge')).closest('.auth-managed-badge--hardware');
+    expect(hwBadge).toBeTruthy();
+    expect(hwBadge?.querySelector('[data-icon="vault"]')).toBeTruthy();
+    view.unmount();
+
+    mocks.managedKeys.mockResolvedValue({ storageAvailable: true, hardwareBacked: false, boundKeys: [], rescueKeys: [] });
+    const deviceOnlyView = render(AuthenticationManagement);
+    await screen.findByRole('heading', { name: 'authentication.password' });
+    await fireEvent.click(screen.getByRole('button', { name: 'authManagement.addKey' }));
+    const deviceHelp = screen.getByText('authManagement.generateDeviceHelp');
+    expect(deviceHelp).toBeTruthy();
+    expect(deviceHelp.closest('.auth-generate-copy')?.querySelector('[data-icon="lockClosedKey"]')).toBeTruthy();
+    deviceOnlyView.unmount();
+
+    mocks.managedKeys.mockResolvedValue({ storageAvailable: false, hardwareBacked: false, boundKeys: [], rescueKeys: [] });
+    render(AuthenticationManagement);
+    await screen.findByRole('heading', { name: 'authentication.password' });
+    await fireEvent.click(screen.getByRole('button', { name: 'authManagement.addKey' }));
+    expect(screen.getByText('authManagement.generateUnavailable')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'authManagement.generateKey' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('warns on hardware fallback and isolates managed badges by credential and username', async () => {
+    const warn = vi.spyOn(notificationStore, 'warning');
+    const customInventory = inventory();
+    customInventory.credentials.push(
+      { method: 'publickey', credential_id: 'cred-shared', active: true, label: 'Alice Key', key_identity: 'fp-shared' },
+    );
+    mocks.inventory.mockResolvedValue(customInventory);
+    mocks.managedKeys
+      .mockResolvedValueOnce({
+        storageAvailable: true,
+        hardwareBacked: true,
+        boundKeys: [
+          { keyId: 'bob-k', label: 'Bob Key', algorithm: 'ssh-ed25519', fingerprint: 'fp-shared', hardwareBacked: false, serverAddress: 'example.test:443', username: 'bob', credentialId: null, createdAt: 1 },
+        ],
+        rescueKeys: [],
+      })
+      .mockResolvedValueOnce({
+        storageAvailable: true,
+        hardwareBacked: true,
+        boundKeys: [
+          { keyId: 'bob-k', label: 'Bob Key', algorithm: 'ssh-ed25519', fingerprint: 'fp-shared', hardwareBacked: false, serverAddress: 'example.test:443', username: 'bob', credentialId: null, createdAt: 1 },
+          { keyId: 'alice-k', label: 'Fallback Key', algorithm: 'ssh-ed25519', fingerprint: 'fp-fallback', hardwareBacked: false, serverAddress: 'example.test:443', username: 'alice', credentialId: 'cred-fallback', createdAt: 2 },
+        ],
+        rescueKeys: [],
+      });
+    mocks.generate.mockResolvedValue({
+      credential_id: 'cred-fallback',
+      fingerprint: 'fp-fallback',
+      label: 'Fallback Key',
+      key_id: 'alice-k',
+      hardware_backed: false,
+      algorithm: 'ssh-ed25519',
+    });
+
+    render(AuthenticationManagement);
+    await screen.findByText('Alice Key');
+    expect(screen.queryByText('authManagement.managedDeviceKeyBadge')).toBeNull();
+    expect(screen.queryByText('authManagement.managedHardwareKeyBadge')).toBeNull();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'authManagement.addKey' }));
+    await fireEvent.input(screen.getByLabelText('authManagement.keyLabel'), { target: { value: 'Fallback Key' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'authManagement.generateKey' }));
+
+    await waitFor(() => expect(warn).toHaveBeenCalledWith('authManagement.hardwareFallbackNotice'));
+    const fallbackBadge = (await screen.findByText('authManagement.managedDeviceKeyBadge')).closest('.auth-managed-badge');
+    expect(fallbackBadge).toBeTruthy();
+    expect(fallbackBadge?.classList.contains('auth-managed-badge--hardware')).toBe(false);
+    expect(fallbackBadge?.querySelector('[data-icon="lockClosedKey"]')).toBeTruthy();
   });
 
   it.each([undefined, 'other-account-uuid'])('clears all elevation alternatives for %s using the current revision only after saving', async (target) => {

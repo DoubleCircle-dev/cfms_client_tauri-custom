@@ -4,17 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { locale } from 'svelte-i18n';
 import '$lib/shared/i18n';
 import PublicKeyVerification from '$lib/features/authentication/PublicKeyVerification.svelte';
+import PrivateKeyField from '$lib/features/authentication/PrivateKeyField.svelte';
 import PreferenceUnlockDialog from '$lib/features/authentication/PreferenceUnlockDialog.svelte';
 import AuthenticationDialog from '$lib/features/authentication/AuthenticationDialog.svelte';
 
-const mocks = vi.hoisted(() => ({ pick: vi.fn(), release: vi.fn(), respond: vi.fn(), cancel: vi.fn() }));
+const mocks = vi.hoisted(() => ({ pick: vi.fn(), release: vi.fn(), respond: vi.fn(), cancel: vi.fn(), managedKeys: vi.fn(), selectManaged: vi.fn() }));
 vi.hoisted(() => { Object.defineProperty(window, 'matchMedia', { configurable: true, value: vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })) }); });
-vi.mock('$lib/api', async (original) => ({ ...await original<typeof import('$lib/api')>(), pickAuthPrivateKey: mocks.pick, releaseAuthPrivateKey: mocks.release, respondPublicKeyInteraction: mocks.respond, cancelPublicKeyAuthentication: mocks.cancel }));
+vi.mock('$lib/api', async (original) => ({ ...await original<typeof import('$lib/api')>(), pickAuthPrivateKey: mocks.pick, releaseAuthPrivateKey: mocks.release, respondPublicKeyInteraction: mocks.respond, cancelPublicKeyAuthentication: mocks.cancel, getManagedAuthKeys: mocks.managedKeys, selectManagedAuthKey: mocks.selectManaged }));
 vi.mock('$lib/shared/motion/transitions', () => ({ flyScale: () => ({ duration: 0 }) }));
 vi.mock('svelte/transition', () => ({ fade: () => ({ duration: 0 }) }));
 vi.mock('@tauri-apps/plugin-os', () => ({ platform: () => 'windows' }));
 const key = { keyRef: 'native-handle', filename: 'id_ed25519', algorithm: 'ssh-ed25519', fingerprint: 'abcdef'.repeat(10), encrypted: true };
-beforeEach(() => { locale.set('en'); mocks.pick.mockResolvedValue(key); mocks.release.mockResolvedValue(undefined); mocks.cancel.mockResolvedValue(undefined); });
+beforeEach(() => { locale.set('en'); mocks.pick.mockResolvedValue(key); mocks.release.mockResolvedValue(undefined); mocks.cancel.mockResolvedValue(undefined); mocks.managedKeys.mockResolvedValue({ storageAvailable: true, hardwareBacked: true, boundKeys: [], rescueKeys: [] }); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 async function select() {
   await fireEvent.click(screen.getByRole('button', { name: /Choose private key/ }));
@@ -60,6 +61,96 @@ describe('public-key verification', () => {
   it('offers public-key MFA only when the caller enables that capability', async () => {
     render(AuthenticationDialog, { methods: ['publickey'], title: 'MFA', onVerify: vi.fn(), onCancel: vi.fn(), allowPublicKey: true });
     expect(screen.getByRole('button', { name: /Choose private key/ })).toBeTruthy();
+  });
+  it('supports selecting server-bound managed keys, rescue keys from other servers, and external files', async () => {
+    mocks.managedKeys.mockResolvedValue({
+      storageAvailable: true,
+      hardwareBacked: true,
+      boundKeys: [{ keyId: 'bound-1', label: 'Primary TPM Key', algorithm: 'ecdsa-sha2-nistp256', fingerprint: '11'.repeat(32), hardwareBacked: true, serverAddress: 'current.example.com:443', username: 'alice', credentialId: 'c1', createdAt: 1 }],
+      rescueKeys: [{ keyId: 'rescue-1', label: 'Migrated Key', algorithm: 'ssh-ed25519', fingerprint: '22'.repeat(32), hardwareBacked: false, serverAddress: 'old.example.com:443', username: 'alice', credentialId: 'c2', createdAt: 2 }],
+    });
+    mocks.selectManaged
+      .mockResolvedValueOnce({ keyRef: 'bound-ref', filename: 'Primary TPM Key', algorithm: 'ecdsa-sha2-nistp256', fingerprint: '11'.repeat(32), encrypted: false, source: 'managed', keyId: 'bound-1', hardwareBacked: true, rescue: false, boundServer: 'current.example.com:443' })
+      .mockResolvedValueOnce({ keyRef: 'rescue-ref', filename: 'Migrated Key', algorithm: 'ssh-ed25519', fingerprint: '22'.repeat(32), encrypted: false, source: 'managed', keyId: 'rescue-1', hardwareBacked: false, rescue: true, boundServer: 'old.example.com:443' });
+    const verify = vi.fn().mockResolvedValue(true);
+    render(PublicKeyVerification, { username: 'alice', onVerify: verify, onCancel: vi.fn() });
+
+    const boundButton = await screen.findByRole('button', { name: /Primary TPM Key/ });
+    expect(boundButton.querySelector('.key-picker-icon [data-icon]')?.getAttribute('data-icon')).toBe('passkey');
+    const hardwareBadge = boundButton.querySelector('.key-trust-badge');
+    expect(hardwareBadge?.classList.contains('key-trust-badge--hardware')).toBe(true);
+    expect(hardwareBadge?.getAttribute('data-trust-tier')).toBe('hardware');
+    expect(hardwareBadge?.getAttribute('title')).toBe('Hardware security');
+    expect(hardwareBadge?.querySelector('[data-icon]')?.getAttribute('data-icon')).toBe('vault');
+    expect(hardwareBadge?.querySelector('.sr-only')?.textContent).toBe('Hardware security');
+    expect(boundButton.querySelector('.key-trust-pill')).toBeNull();
+    await fireEvent.click(boundButton);
+    await waitFor(() => expect(mocks.selectManaged).toHaveBeenCalledWith('bound-1'));
+
+    const rescueButton = screen.getByRole('button', { name: /Migrated Key/ });
+    expect(rescueButton.querySelector('.key-picker-icon [data-icon]')?.getAttribute('data-icon')).toBe('passkey');
+    const deviceBadge = rescueButton.querySelector('.key-trust-badge');
+    expect(deviceBadge?.classList.contains('key-trust-badge--hardware')).toBe(false);
+    expect(deviceBadge?.getAttribute('data-trust-tier')).toBe('device');
+    expect(deviceBadge?.getAttribute('title')).toBe('Device secure storage');
+    expect(deviceBadge?.querySelector('[data-icon]')?.getAttribute('data-icon')).toBe('lockClosedKey');
+    expect(deviceBadge?.querySelector('.sr-only')?.textContent).toBe('Device secure storage');
+    expect(rescueButton.querySelector('.key-trust-pill')).toBeNull();
+    await fireEvent.click(rescueButton);
+    await waitFor(() => expect(mocks.selectManaged).toHaveBeenCalledWith('rescue-1'));
+    expect(mocks.release).toHaveBeenCalledWith('bound-ref');
+    expect(await screen.findByText(/Selected from rescue/)).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await waitFor(() => expect(verify).toHaveBeenCalledWith('rescue-ref', '', expect.any(Function)));
+  });
+  it('hides all managed keys when username is empty, filters bound keys, and folds other-account rescue keys', async () => {
+    mocks.managedKeys.mockResolvedValue({
+      storageAvailable: true,
+      hardwareBacked: true,
+      boundKeys: [
+        { keyId: 'alice-bound', label: 'Alice TPM', algorithm: 'ecdsa-sha2-nistp256', fingerprint: '11'.repeat(32), hardwareBacked: true, serverAddress: 'current.example.com:443', username: 'alice', credentialId: 'c1', createdAt: 1 },
+        { keyId: 'bob-bound', label: 'Bob TPM', algorithm: 'ecdsa-sha2-nistp256', fingerprint: '33'.repeat(32), hardwareBacked: true, serverAddress: 'current.example.com:443', username: 'bob', credentialId: 'c3', createdAt: 3 },
+      ],
+      rescueKeys: [
+        { keyId: 'alice-rescue', label: 'Alice Old', algorithm: 'ssh-ed25519', fingerprint: '22'.repeat(32), hardwareBacked: false, serverAddress: 'old.example.com:443', username: 'alice', credentialId: 'c2', createdAt: 2 },
+        { keyId: 'bob-rescue', label: 'Bob Old', algorithm: 'ssh-ed25519', fingerprint: '44'.repeat(32), hardwareBacked: false, serverAddress: 'old.example.com:443', username: 'bob', credentialId: 'c4', createdAt: 4 },
+      ],
+    });
+    const emptyView = render(PrivateKeyField, { username: '' });
+    await waitFor(() => expect(mocks.managedKeys).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText('Alice TPM')).toBeNull();
+    expect(screen.queryByText('Bob TPM')).toBeNull();
+    expect(screen.queryByText(/Use another managed key/)).toBeNull();
+    emptyView.unmount();
+
+    const scopedView = render(PrivateKeyField, { username: 'alice', invalid: true });
+    const aliceBound = await screen.findByRole('button', { name: /Alice TPM/ });
+    expect(screen.queryByText('Bob TPM')).toBeNull();
+    expect(screen.getByText('Alice Old')).toBeTruthy();
+    expect(screen.getByText('Keys bound to other usernames (1)')).toBeTruthy();
+    const chooseBtn = screen.getByRole('button', { name: /Choose private key/ });
+    expect(chooseBtn.classList.contains('invalid')).toBe(true);
+
+    mocks.selectManaged.mockResolvedValueOnce({
+      keyRef: 'alice-ref',
+      filename: 'Alice TPM',
+      algorithm: 'ecdsa-sha2-nistp256',
+      fingerprint: '11'.repeat(32),
+      encrypted: false,
+      source: 'managed',
+      keyId: 'alice-bound',
+      hardwareBacked: true,
+      rescue: false,
+      boundServer: 'current.example.com:443',
+    });
+    await fireEvent.click(aliceBound);
+    await waitFor(() => expect(chooseBtn.classList.contains('invalid')).toBe(false));
+
+    await scopedView.rerender({ username: 'bob', invalid: false });
+    await waitFor(() => expect(mocks.release).toHaveBeenCalledWith('alice-ref'));
+    expect(await screen.findByRole('button', { name: /Bob TPM/ })).toBeTruthy();
+    expect(screen.queryByText('Alice TPM')).toBeNull();
   });
 });
 

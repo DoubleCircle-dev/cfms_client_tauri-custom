@@ -5,6 +5,7 @@ export interface ConfirmDialogOptions {
   message: string;
   confirmLabel?: string;
   cancelLabel?: string;
+  cancelIcon?: IconName;
   danger?: boolean;
 }
 
@@ -15,6 +16,7 @@ export interface PromptDialogOptions {
   placeholder?: string;
   confirmLabel?: string;
   cancelLabel?: string;
+  cancelIcon?: IconName;
   multiline?: boolean;
   maxLength?: number;
   inputType?: string;
@@ -44,6 +46,7 @@ export interface ChoiceDialogOptions<T extends string = string> {
   detailLabel?: string;
   applyToAllLabel?: string;
   cancelLabel?: string;
+  cancelIcon?: IconName;
   signal?: AbortSignal;
 }
 
@@ -102,12 +105,13 @@ export type DialogResolution =
 export interface DialogRequest {
   id: number;
   kind: DialogKind;
-  title: string;
+  title?: string;
   message: string;
   defaultValue: string;
   placeholder: string;
-  confirmLabel: string;
-  cancelLabel: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  cancelIcon?: IconName;
   danger: boolean;
   multiline: boolean;
   maxLength?: number;
@@ -137,12 +141,13 @@ class DialogStoreImpl {
       this.enqueue({
         id: this.nextId++,
         kind: "confirm",
-        title: normalized.title ?? "Confirm",
+        title: normalized.title,
         message: normalized.message,
         defaultValue: "",
         placeholder: "",
-        confirmLabel: normalized.confirmLabel ?? "OK",
-        cancelLabel: normalized.cancelLabel ?? "Cancel",
+        confirmLabel: normalized.confirmLabel,
+        cancelLabel: normalized.cancelLabel,
+        cancelIcon: normalized.cancelIcon,
         danger: normalized.danger ?? false,
         multiline: false,
         maxLength: undefined,
@@ -169,12 +174,13 @@ class DialogStoreImpl {
       this.enqueue({
         id: this.nextId++,
         kind: "prompt",
-        title: normalized.title ?? "Input",
+        title: normalized.title,
         message: normalized.message,
         defaultValue: normalized.defaultValue ?? defaultValue,
         placeholder: normalized.placeholder ?? "",
-        confirmLabel: normalized.confirmLabel ?? "OK",
-        cancelLabel: normalized.cancelLabel ?? "Cancel",
+        confirmLabel: normalized.confirmLabel,
+        cancelLabel: normalized.cancelLabel,
+        cancelIcon: normalized.cancelIcon,
         danger: false,
         multiline: normalized.multiline ?? false,
         maxLength: normalized.maxLength,
@@ -246,12 +252,13 @@ class DialogStoreImpl {
       const request: DialogRequest = {
         id,
         kind: "choice",
-        title: options.title ?? "Choose an action",
+        title: options.title,
         message: options.message,
         defaultValue: "",
         placeholder: "",
         confirmLabel: "",
-        cancelLabel: options.cancelLabel ?? "Cancel",
+        cancelLabel: options.cancelLabel,
+        cancelIcon: options.cancelIcon,
         danger: false,
         multiline: false,
         maxLength: undefined,
