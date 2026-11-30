@@ -1,5 +1,5 @@
 <script lang="ts">
-  import ExtensionSettingsPage from '$lib/injection/modules/extensions/SettingsPage.svelte';
+  import ExtensionSettingsPage from '#lib/injection/modules/extensions/SettingsPage.svelte';
 </script>
 
 <ExtensionSettingsPage />

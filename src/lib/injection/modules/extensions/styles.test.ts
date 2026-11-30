@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { DeclarativePage } from '$lib/injection/modules/extensions/api';
+import type { DeclarativePage } from '#lib/injection/modules/extensions/api.ts';
 import { createExtensionStylesheet } from './styles';
 
 function page(overrides: Partial<DeclarativePage> = {}): DeclarativePage {

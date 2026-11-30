@@ -7,17 +7,17 @@
 //   * and it pushes our translated tray labels down whenever the locale changes.
 // Everything here is inert outside the Tauri runtime.
 
-import { listen, type UnlistenFn } from '$lib/shared/platform/native-events';
+import { listen, type UnlistenFn } from '#lib/shared/platform/native-events.ts';
 import { get } from 'svelte/store';
 import { _ as t, locale } from 'svelte-i18n';
-import { dialogStore } from '$lib/shared/ui/dialogs.svelte';
+import { dialogStore } from '#lib/shared/ui/dialogs.svelte.ts';
 import {
   dismissCloseRequest,
   resolveCloseRequest,
   syncDesktopShellLabels,
   type CloseRequestAnswer,
   type DesktopTrayLabels,
-} from '$lib/api';
+} from '#lib/api.ts';
 
 /** Emitted by `desktop_shell::handle_window_event` when the policy is "ask". */
 const CLOSE_REQUESTED_EVENT = 'cfms:close-requested';
@@ -54,14 +54,14 @@ async function promptForClose(): Promise<void> {
           value: 'minimize_to_tray',
           label: translate('closeRequest.minimize'),
           description: translate('closeRequest.minimizeHint'),
-          icon: 'minimizeToTray',
+          icon: 'arrowMinimize',
           intent: 'primary',
         },
         {
           value: 'quit',
           label: translate('closeRequest.quit'),
           description: translate('closeRequest.quitHint'),
-          icon: 'quit',
+          icon: 'power',
           intent: 'danger',
         },
       ],

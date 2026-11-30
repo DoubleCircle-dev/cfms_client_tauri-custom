@@ -2,20 +2,20 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { addMessages, init } from 'svelte-i18n';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import type { DeclarativePage } from '$lib/injection/modules/extensions/api';
+import type { DeclarativePage } from '#lib/injection/modules/extensions/api.ts';
 
-vi.mock('$lib/injection/modules/extensions/api', () => ({
+vi.mock('#lib/injection/modules/extensions/api.ts', () => ({
   readExtensionPage: vi.fn(),
 }));
-vi.mock('$lib/injection/modules/extensions/workflows', () => ({
+vi.mock('#lib/injection/modules/extensions/workflows.ts', () => ({
   runExtensionWorkflow: vi.fn(),
 }));
-vi.mock('$lib/stores.svelte', () => ({
+vi.mock('#lib/stores.svelte.ts', () => ({
   notificationStore: { error: vi.fn() },
 }));
 
-import { readExtensionPage } from '$lib/injection/modules/extensions/api';
-import { runExtensionWorkflow } from '$lib/injection/modules/extensions/workflows';
+import { readExtensionPage } from '#lib/injection/modules/extensions/api.ts';
+import { runExtensionWorkflow } from '#lib/injection/modules/extensions/workflows.ts';
 import ExtensionPageRenderer from './ExtensionPageRenderer.svelte';
 
 beforeAll(() => {

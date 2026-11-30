@@ -1,16 +1,16 @@
 <script lang="ts">
   import { _ as t } from 'svelte-i18n';
-  import { listDirectory } from '$lib/api';
-  import type { SyncOverwriteStrategy } from '$lib/api/settings';
-  import { dialogStore } from '$lib/shared/ui/dialogs.svelte.ts';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import { serverStateStore } from '$lib/features/connection/connection-state.svelte.ts';
-  import { notificationStore } from '$lib/shared/notifications/notifications.svelte.ts';
-  import { fileUpdateTracker, type CheckHistoryEntry, type CheckHistoryItemKind, type PendingUpdateItem } from '$lib/file-update-tracker.svelte';
-  import { buildCheckHistoryRows } from '$lib/file-check-history-rows';
-  import { serializeCheckHistoryCsv } from '$lib/file-check-history-export';
-  import { makeDownloadPath, syncAllCoordinator, syncFiles } from '$lib/sync-all.svelte';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
+  import { listDirectory } from '#lib/api.ts';
+  import type { SyncOverwriteStrategy } from '#lib/api/settings.ts';
+  import { dialogStore } from '#lib/shared/ui/dialogs.svelte.ts';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import { serverStateStore } from '#lib/features/connection/connection-state.svelte.ts';
+  import { notificationStore } from '#lib/shared/notifications/notifications.svelte.ts';
+  import { fileUpdateTracker, type CheckHistoryEntry, type CheckHistoryItemKind, type PendingUpdateItem } from '#lib/file-update-tracker.svelte.ts';
+  import { buildCheckHistoryRows } from '#lib/file-check-history-rows.ts';
+  import { serializeCheckHistoryCsv } from '#lib/file-check-history-export.ts';
+  import { makeDownloadPath, syncAllCoordinator, syncFiles } from '#lib/sync-all.svelte.ts';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
 
   let { accountName }: { accountName: string } = $props();
 
@@ -236,7 +236,7 @@
     </div>
     <div class="check-history-actions">
       <button type="button" class="check-history-action" onclick={triggerCheck} disabled={checkBusy}>
-        <Icon name="refresh" size="16px" />
+        <Icon name="arrowClockwise" size="16px" />
         {$t('files.checkFileUpdates')}
       </button>
       <button
@@ -245,11 +245,11 @@
         onclick={() => confirmQueuedUpdates()}
         disabled={queueBusy || (pendingUpdates.length === 0 && pendingDeletions.length === 0)}
       >
-        <Icon name="download" size="16px" />
+        <Icon name="arrowDownload" size="16px" />
         {$t('files.confirmQueuedUpdates')} ({pendingUpdates.length + pendingDeletions.length})
       </button>
       <button type="button" class="check-history-action" onclick={exportCheckHistory} disabled={checkHistory.length === 0}>
-        <Icon name="download" size="16px" />
+        <Icon name="arrowDownload" size="16px" />
         {$t('files.checkHistoryExport')}
       </button>
       <button type="button" class="check-history-action danger" onclick={clearCheckHistory} disabled={checkHistory.length === 0}>
@@ -311,7 +311,7 @@
             </span>
             {#if expandable}
               <span class="check-history-chevron" class:open={expanded} aria-hidden="true">
-                <Icon name="expandMore" size="18px" />
+                <Icon name="chevronDown" size="18px" />
               </span>
             {/if}
           </button>

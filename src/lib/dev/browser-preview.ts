@@ -28,12 +28,12 @@ import type {
   ServerDocumentEntry,
   ServerState,
   UserPreference,
-} from '$lib/api';
+} from '#lib/api.ts';
 import {
   DECLARATIVE_HOST_API_VERSION,
   WASM_HOST_API_VERSION,
-} from '$lib/injection/modules/extensions/api';
-import { authStore, serverStateStore } from '$lib/stores.svelte';
+} from '#lib/injection/modules/extensions/api.ts';
+import { authStore, serverStateStore } from '#lib/stores.svelte.ts';
 
 type MockArgs = Record<string, unknown>;
 type MockHandler = (args: MockArgs) => unknown;

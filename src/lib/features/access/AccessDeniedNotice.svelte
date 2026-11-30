@@ -1,6 +1,27 @@
 <script lang="ts">
+  import { _ as t } from 'svelte-i18n';
   import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import Icon from '#lib/shared/ui/Icon.svelte';
+  import type { Capability, PermissionExplanation } from '#lib/permission-explainer.ts';
+
+  const CAPABILITY_LABELS: Record<Capability, string> = {
+    view: 'files.permissionCapabilityView',
+    download: 'files.permissionCapabilityDownload',
+    modify: 'files.permissionCapabilityModify',
+    delete: 'files.permissionCapabilityDelete',
+  };
+
+  const STATE_LABELS = {
+    granted: 'files.permissionStateGranted',
+    denied: 'files.permissionStateDenied',
+    unverified: 'files.permissionStateUnverified',
+  } as const;
+
+  const STATE_ICONS = {
+    granted: 'checkmark',
+    denied: 'dismiss',
+    unverified: 'questionCircle',
+  } as const;
 
   let {
     title,
@@ -112,9 +133,9 @@
         aria-expanded={whyExpanded}
         onclick={() => (whyExpanded = !whyExpanded)}
       >
-        <Icon name="help" size="16px" />
+        <Icon name="questionCircle" size="16px" />
         <span>{$t('files.permissionWhy')}</span>
-        <Icon name={whyExpanded ? 'expandLess' : 'expandMore'} size="16px" />
+        <Icon name={whyExpanded ? 'chevronUp' : 'chevronDown'} size="16px" />
       </button>
 
       {#if whyExpanded}

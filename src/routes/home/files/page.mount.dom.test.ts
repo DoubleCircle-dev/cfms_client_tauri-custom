@@ -12,11 +12,11 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from '$app/state';
-import type { DownloadTaskDto, ServerDocumentEntry } from '$lib/api/types';
-import { cancelDownload } from '$lib/api/downloads';
-import { fileUpdateTracker } from '$lib/file-update-tracker.svelte';
-import { downloadStore } from '$lib/stores.svelte';
-import type { LocalDocumentState } from '$lib/sync-all.svelte';
+import type { DownloadTaskDto, ServerDocumentEntry } from '#lib/api/types.ts';
+import { cancelDownload } from '#lib/api/downloads.ts';
+import { fileUpdateTracker } from '#lib/file-update-tracker.svelte.ts';
+import { downloadStore } from '#lib/stores.svelte.ts';
+import type { LocalDocumentState } from '#lib/sync-all.svelte.ts';
 import FilesPage from './+page.svelte';
 
 // `svelte/motion` builds a module-scope MediaQuery, so `matchMedia` has to exist
@@ -60,7 +60,7 @@ const mocks = vi.hoisted(() => ({
   readLocalDocumentStates: vi.fn(async (_documents: ServerDocumentEntry[], _pathParts: string[]) => [] as LocalDocumentState[]),
 }));
 
-vi.mock('$lib/api', () => ({
+vi.mock('#lib/api.ts', () => ({
   listDirectoryPage: mocks.listDirectoryPage,
   listDirectory: mocks.listDirectory,
   loadUserPreference: mocks.loadUserPreference,
@@ -96,17 +96,17 @@ vi.mock('$lib/api', () => ({
   viewAccessEntries: vi.fn(),
 }));
 
-vi.mock('$lib/api/downloads', () => ({
+vi.mock('#lib/api/downloads.ts', () => ({
   cancelDownload: vi.fn(),
   getDownloadTasks: mocks.getDownloadTasks,
 }));
 
-vi.mock('$lib/api/files', async () => {
-  const actual = await vi.importActual<typeof import('$lib/api/files')>('$lib/api/files');
+vi.mock('#lib/api/files.ts', async () => {
+  const actual = await vi.importActual<typeof import('#lib/api/files.ts')>('#lib/api/files.ts');
   return { ...actual, openDownloadedDocument: mocks.openDownloadedDocument };
 });
 
-vi.mock('$lib/sync-all.svelte', () => ({
+vi.mock('#lib/sync-all.svelte.ts', () => ({
   loadServerDocument: mocks.loadServerDocument,
   makeDownloadPath: (parts: string[]) => parts.join('/'),
   readLocalDocumentState: mocks.readLocalDocumentState,

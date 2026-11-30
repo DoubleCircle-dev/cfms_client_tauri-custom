@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SettingsEntry } from '$lib/features/settings/settings-entries';
+import type { SettingsEntry } from '#lib/features/settings/settings-entries.ts';
 
 const order = vi.hoisted(() => [] as string[]);
 
-vi.mock('$lib/file-auto-check-events', () => ({
+vi.mock('#lib/file-auto-check-events.ts', () => ({
   initFileAutoCheck: async () => { order.push('file-auto-check'); },
   disposeFileAutoCheck: () => { order.push('dispose-file-auto-check'); },
   refreshFileAutoCheckState: async () => {},
 }));
 
-vi.mock('$lib/desktop-shell', () => ({
+vi.mock('#lib/desktop-shell.ts', () => ({
   initDesktopShell: async () => { order.push('desktop-shell'); },
 }));
 
-vi.mock('$lib/api', () => ({
+vi.mock('#lib/api.ts', () => ({
   getLocalIpAddresses: async () => ['192.0.2.10'],
 }));
 

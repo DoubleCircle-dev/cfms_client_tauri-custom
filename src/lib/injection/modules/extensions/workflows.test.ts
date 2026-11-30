@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { DeclarativeWorkflow } from '$lib/injection/modules/extensions/api';
+import type { DeclarativeWorkflow } from '#lib/injection/modules/extensions/api.ts';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$lib/injection/modules/extensions/api', () => ({
+vi.mock('#lib/injection/modules/extensions/api.ts', () => ({
   executeExtensionHostCall: vi.fn(),
   executeExtensionModule: vi.fn(),
   readExtensionWorkflow: vi.fn(),
 }));
-vi.mock('$lib/stores.svelte', () => ({
+vi.mock('#lib/stores.svelte.ts', () => ({
   notificationStore: {
     error: vi.fn(),
     info: vi.fn(),
@@ -18,7 +18,7 @@ vi.mock('$lib/stores.svelte', () => ({
   },
 }));
 
-import { executeExtensionHostCall, readExtensionWorkflow } from '$lib/injection/modules/extensions/api';
+import { executeExtensionHostCall, readExtensionWorkflow } from '#lib/injection/modules/extensions/api.ts';
 import { runExtensionWorkflow } from './workflows';
 
 const extensionId = 'org.example.scheduler';

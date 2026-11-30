@@ -1,5 +1,6 @@
 import { browser } from '$app/env';
 import { getCurrentWindow } from '#lib/shared/platform/native-window.ts';
+import { isTauri } from '#lib/shared/platform/native-core.ts';
 import { platform, type Platform } from '#lib/shared/platform/native-os.ts';
 import { loadUserPreference, updateUserPreferences, setAndroidContentProtected } from '#lib/api.ts';
 import type { UserPreference } from '#lib/api.ts';

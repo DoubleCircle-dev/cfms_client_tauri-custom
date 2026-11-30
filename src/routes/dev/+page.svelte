@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import { invoke } from '$lib/shared/platform/native-core';
+  import { invoke } from '#lib/shared/platform/native-core.ts';
 
   onMount(() => {
     if (!import.meta.env.DEV) {

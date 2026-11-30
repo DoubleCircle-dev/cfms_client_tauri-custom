@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import { protocolVersion } from '#lib/api.ts';
+  import { getProtocolVersionSettings, protocolVersion, setProtocolVersionOverride, type ProtocolVersionSettings } from '#lib/api.ts';
   import { loadAppVersion } from '#lib/features/updates/app-info.ts';
   import { releaseHighlightsState } from '#lib/features/updates/release-highlights-state.svelte.ts';
   import { authStore } from "#lib/features/authentication/auth-state.svelte.ts";

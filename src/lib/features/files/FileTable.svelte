@@ -994,7 +994,7 @@
                   onfocus={() => (activeRowKey = rowKey(row))}
                   oncontextmenu={(event) => onFolderContextMenu(event, row.folder)}
                 >
-                  <span class="file-table-icon" class:file-table-icon--selected={isSelected(row)}>
+                  <span class="file-table-icon" class:file-table-icon--selected={isSelected(row)} class:file-table-icon--hidden={hiddenItemIds.has(row.folder.id)}>
                     <Icon name={selectMode ? (isSelected(row) ? 'checkboxChecked' : 'checkboxUnchecked') : 'folder'} size="20px" />
                   </span>
                   <span
@@ -1029,7 +1029,7 @@
                   onfocus={() => (activeRowKey = rowKey(row))}
                   oncontextmenu={(event) => onDocumentContextMenu(event, row.document)}
                 >
-                  <span class="file-table-icon" class:file-table-icon--selected={isSelected(row)}>
+                  <span class="file-table-icon" class:file-table-icon--selected={isSelected(row)} class:file-table-icon--hidden={hiddenItemIds.has(row.document.id)}>
                     <Icon name={selectMode ? (isSelected(row) ? 'checkboxChecked' : 'checkboxUnchecked') : 'document'} size="20px" />
                   </span>
                   <span

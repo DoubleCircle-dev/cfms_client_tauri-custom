@@ -44,6 +44,8 @@ import { serverStateStore } from "#lib/features/connection/connection-state.svel
 import { disclaimerStore } from "#lib/features/connection/disclaimer-state.svelte.ts";
 import { uploadStore } from "#lib/features/transfers/upload-state.svelte.ts";
 import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+  import { extensionsStore } from "#lib/injection/modules/extensions/store.svelte.ts";
+  import { disposeCustomModules, isCustomFeatureEnabled, runCustomStartup } from "#lib/injection/registry.ts";
   import { appLockStore } from "#lib/features/settings/app-lock.svelte.ts";
   import { clearAuthSession, getLocalDataResetStatus, getAuthStatus, getServerState, refreshConnectionSecurity } from "#lib/api.ts";
   import AppLockOverlay from "#lib/features/settings/AppLockOverlay.svelte";
@@ -54,6 +56,7 @@ import { notificationStore } from "#lib/shared/notifications/notifications.svelt
   import SnackBarHost from "#lib/shared/ui/SnackBarHost.svelte";
   import KeyboardShortcutHelp from "#lib/shared/ui/KeyboardShortcutHelp.svelte";
   import DeveloperRequestConsole from "#lib/features/diagnostics/DeveloperRequestConsole.svelte";
+  import BrowserPreviewBadge from "#lib/dev/BrowserPreviewBadge.svelte";
 
   let { children }: { children: Snippet } = $props();
   setContext<NavigationContext>(NAVIGATION_CONTEXT, { navigateUp });

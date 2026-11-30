@@ -3,6 +3,7 @@ import type { ServiceEvent } from '#lib/api/types.ts';
 import { eventLog } from '#lib/features/diagnostics/event-log.svelte.ts';
 import { notificationStore } from '#lib/shared/notifications/notifications.svelte.ts';
 import { translate } from '#lib/shared/i18n/translate.ts';
+import { notifyDownloadCompleted } from '#lib/system-notifications.ts';
 import type { UploadTaskDto, TransferDirection } from '#lib/api/types.ts';
 import { downloadStore } from './download-state.svelte';
 import { uploadStore } from './upload-state.svelte';

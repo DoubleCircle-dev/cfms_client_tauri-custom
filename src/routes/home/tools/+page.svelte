@@ -1,13 +1,13 @@
 <script lang="ts">
   import { _ as t } from 'svelte-i18n';
-  import { openUrl } from '$lib/shared/platform/native-opener';
+  import { openUrl } from '#lib/shared/platform/native-opener.ts';
 
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import { focusRovingItem } from '$lib/shared/ui/keyboard';
-  import { ToolError } from '$lib/tools/errors';
-  import { matrixDecode, matrixEncode, matrixTranspose } from '$lib/tools/matrix';
-  import { TOOLS, MATRIX_TOOL_ID, type ToolDefinition, type ToolFunction } from '$lib/tools/registry';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import { focusRovingItem } from '#lib/shared/ui/keyboard.ts';
+  import { ToolError } from '#lib/tools/errors.ts';
+  import { matrixDecode, matrixEncode, matrixTranspose } from '#lib/tools/matrix.ts';
+  import { TOOLS, MATRIX_TOOL_ID, type ToolDefinition, type ToolFunction } from '#lib/tools/registry.ts';
 
   const TOOLBOX_URL = 'https://www.tool.mistarg.cn/';
 
@@ -193,7 +193,7 @@
       class:tools-tab--active={activeTab === MATRIX_TOOL_ID}
       onclick={() => (activeTab = MATRIX_TOOL_ID)}
     >
-      <Icon name="gridOn" size="16px" />
+      <Icon name="grid" size="16px" />
       <span>{$t('tools.matrix.title')}</span>
     </button>
     {#each TOOLS as tool (tool.id)}

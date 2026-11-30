@@ -9,9 +9,9 @@
 // This module is the typed surface the UI uses to read that state and to follow
 // the events the service publishes.
 
-import { invoke } from '$lib/shared/platform/native-core';
-import { listen, type UnlistenFn } from '$lib/shared/platform/native-events';
-import { isTauriRuntime } from '$lib/tauri-runtime';
+import { invoke } from '#lib/shared/platform/native-core.ts';
+import { listen, type UnlistenFn } from '#lib/shared/platform/native-events.ts';
+import { isTauriRuntime } from '#lib/tauri-runtime.ts';
 
 /** Emitted with a {@link FileAutoCheckReport} when a background check finishes. */
 export const FILE_AUTO_CHECK_EVENT = 'cfms:file-auto-check';

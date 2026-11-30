@@ -3,6 +3,7 @@ import { browser } from '$app/env';
 import { getLocale, setLocale as setBackendLocale } from '#lib/api.ts';
 import { en } from '#lib/shared/i18n/messages/en.ts';
 import { zh_CN } from '#lib/shared/i18n/messages/zh-CN.ts';
+import { mergeCustomMessages } from '#lib/injection/registry.ts';
 
 export type AppLocale = 'en' | 'zh_CN';
 type FrontendLocale = 'en' | 'zh-CN';

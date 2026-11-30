@@ -1,7 +1,7 @@
 <script lang="ts">
   // Rendered by the root layout only while the dev-only browser preview bridge
   // is active, so previewed data is never mistaken for a real server session.
-  import { browserPreviewMode } from '$lib/tauri-runtime';
+  import { browserPreviewMode } from '#lib/tauri-runtime.ts';
 
   const mode = browserPreviewMode();
   const live = mode === 'live';

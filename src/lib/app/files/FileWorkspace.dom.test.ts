@@ -60,12 +60,12 @@ vi.mock('#lib/api.ts', async (original) => ({
   mutateFilePreferences: async () => ({ recent_visits: [] }),
   inspectUploadDirectoryConflicts: mocks.inspectUploadDirectoryConflicts,
 }));
-vi.mock('$lib/api/downloads', async (original) => ({
-  ...await original<typeof import('$lib/api/downloads')>(),
+vi.mock('#lib/api/downloads.ts', async (original) => ({
+  ...await original<typeof import('#lib/api/downloads.ts')>(),
   getDownloadTasks: async () => [],
 }));
-vi.mock('$lib/sync-all.svelte', async (original) => ({
-  ...await original<typeof import('$lib/sync-all.svelte')>(),
+vi.mock('#lib/sync-all.svelte.ts', async (original) => ({
+  ...await original<typeof import('#lib/sync-all.svelte.ts')>(),
   readLocalDocumentStates: async () => [],
 }));
 

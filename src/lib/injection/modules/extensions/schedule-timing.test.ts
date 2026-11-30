@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ExtensionScheduleTask } from '$lib/injection/modules/extensions/api';
+import type { ExtensionScheduleTask } from '#lib/injection/modules/extensions/api.ts';
 import { getScheduleDueAt, isScheduleOccurrenceMissed } from './schedule-timing';
 
 function task(overrides: Partial<ExtensionScheduleTask> = {}): ExtensionScheduleTask {

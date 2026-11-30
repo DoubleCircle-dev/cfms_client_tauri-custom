@@ -71,7 +71,7 @@ afterAll(() => {
   Element.prototype.scrollTo = originalScrollTo;
 });
 
-vi.mock('$lib/api/files', () => ({
+vi.mock('#lib/api/files.ts', () => ({
   getDocument: mocks.getDocument,
   listDirectory: mocks.listDirectory,
   openLocalPath: mocks.openLocalPath,
@@ -81,7 +81,7 @@ vi.mock('$lib/api/files', () => ({
   uploadChatRecord: mocks.uploadChatRecord,
 }));
 
-vi.mock('$lib/stores.svelte', () => ({
+vi.mock('#lib/stores.svelte.ts', () => ({
   authStore: {
     get username() {
       return mocks.currentUsername;
@@ -94,7 +94,7 @@ vi.mock('$lib/stores.svelte', () => ({
   },
 }));
 
-vi.mock('$lib/shared/errors/user-facing-errors', () => ({
+vi.mock('#lib/shared/errors/user-facing-errors.ts', () => ({
   formatUserFacingError: (error: unknown) => String(error),
 }));
 

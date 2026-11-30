@@ -6,6 +6,7 @@ import {
 import { moveAppToBackground, exitAppAfterLauncherTransition } from '#lib/api/mobile.ts';
 import { appLockStore } from '#lib/features/settings/app-lock.svelte.ts';
 import { authStore } from "#lib/features/authentication/auth-state.svelte.ts";
+import { getCustomParentRoute } from '#lib/injection/registry.ts';
 
 export type { RootBackButtonBehavior } from '#lib/api/settings.ts';
 

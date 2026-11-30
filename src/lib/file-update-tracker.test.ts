@@ -13,8 +13,8 @@ const sharedSettings = vi.hoisted(() => ({
 }));
 // The tracker reaches out for the local comparison and, once per candidate, for
 // the permission test that decides whether it is worth offering at all.
-vi.mock('$lib/api/files', () => files);
-vi.mock('$lib/api/settings', () => ({
+vi.mock('#lib/api/files.ts', () => files);
+vi.mock('#lib/api/settings.ts', () => ({
   getSetting: sharedSettings.get,
   setSetting: sharedSettings.set,
 }));
@@ -24,7 +24,7 @@ const placeholders = vi.hoisted(() => ({
   ensureDownloadPlaceholder: vi.fn(),
   recordFolderHistoryMarker: vi.fn(),
 }));
-vi.mock('$lib/sync-all.svelte', () => ({
+vi.mock('#lib/sync-all.svelte.ts', () => ({
   DENIED_FOLDER_MARKER_FILENAME: '.cfms-no-folder-access',
   EMPTY_FOLDER_MARKER_FILENAME: '.cfms-empty-folder',
   FOLDER_HOLDUP_MARKER_FILENAME: '.cfms-folder-holdup',
@@ -39,7 +39,7 @@ vi.mock('$lib/sync-all.svelte', () => ({
 import { deniedDocuments } from './denied-documents.svelte';
 import { fileUpdateTracker } from './file-update-tracker.svelte';
 import type { ExtensionCheckHistoryRecord, FileAutoCheckReport } from './file-auto-check';
-import { readLocalDocumentStates } from '$lib/sync-all.svelte';
+import { readLocalDocumentStates } from '#lib/sync-all.svelte.ts';
 
 const HISTORY_KEY_PREFIX = 'cfms:file-check-history:v1';
 let testScope = 0;

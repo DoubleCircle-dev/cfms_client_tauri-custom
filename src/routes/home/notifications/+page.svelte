@@ -2,10 +2,10 @@
   import { goto } from '$app/navigation';
   import { _ as t } from 'svelte-i18n';
 
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import PageHeading from '$lib/shared/ui/PageHeading.svelte';
-  import TaskActionButton from '$lib/features/transfers/TaskActionButton.svelte';
-  import { notificationStore, type NotificationType } from '$lib/stores.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import PageHeading from '#lib/shared/ui/PageHeading.svelte';
+  import TaskActionButton from '#lib/features/transfers/TaskActionButton.svelte';
+  import { notificationStore, type NotificationType } from '#lib/stores.svelte.ts';
 
   type HistoryFilter = 'all' | NotificationType;
 
@@ -33,10 +33,10 @@
     return notificationStore.history.filter((entry) => entry.type === value).length;
   }
 
-  function iconFor(type: NotificationType): 'checkCircle' | 'errorFilled' | 'warningAmber' | 'info' {
-    if (type === 'success') return 'checkCircle';
-    if (type === 'error') return 'errorFilled';
-    if (type === 'warning') return 'warningAmber';
+  function iconFor(type: NotificationType): 'checkmarkCircle' | 'errorCircle' | 'warning' | 'info' {
+    if (type === 'success') return 'checkmarkCircle';
+    if (type === 'error') return 'errorCircle';
+    if (type === 'warning') return 'warning';
     return 'info';
   }
 
@@ -76,7 +76,7 @@
     <div class="notifications-header-actions">
       <TaskActionButton
         presentation="labelled"
-        icon="arrowBack"
+        icon="arrowLeft"
         label={$t('notifications.backToTasks')}
         onclick={() => goto('/home/tasks')}
       />

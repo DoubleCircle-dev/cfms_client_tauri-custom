@@ -5,8 +5,8 @@ import {
   readExtensionWorkflow,
   type DeclarativeWorkflow,
   type ExtensionCapability,
-} from '$lib/injection/modules/extensions/api';
-import { notificationStore } from '$lib/stores.svelte';
+} from '#lib/injection/modules/extensions/api.ts';
+import { notificationStore } from '#lib/stores.svelte.ts';
 
 const MAX_STEPS = 100;
 const MAX_DURATION_MS = 30_000;

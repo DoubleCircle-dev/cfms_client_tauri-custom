@@ -1,4 +1,6 @@
 import type { PermissionEntry } from '#lib/api.ts';
+import type { PermissionEntryState } from '#lib/shared/access/permission-entry-state.ts';
+export { permissionEntryState, type PermissionEntryState } from '#lib/shared/access/permission-entry-state.ts';
 
 /** Protocol 31 global permissions (matching `include/domains/access/permissions.py`). */
 export const KNOWN_GLOBAL_PERMISSIONS: readonly string[] = [

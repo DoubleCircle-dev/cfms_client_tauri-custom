@@ -1,4 +1,5 @@
 import { platform, type Platform } from '#lib/shared/platform/native-os.ts';
+import { isTauri } from '#lib/shared/platform/native-core.ts';
 
 /**
  * Platform reported by the native shell.

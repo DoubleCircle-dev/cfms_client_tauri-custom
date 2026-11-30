@@ -3,6 +3,7 @@
   import AccessDeniedNotice from '#lib/features/access/AccessDeniedNotice.svelte';
   import ModalFrame from '#lib/shared/ui/ModalFrame.svelte';
   import { formatLocalDateTimeWithUtcOffset } from '#lib/shared/format/date-time.ts';
+  import { explainPermissionDenial, type Capability } from '#lib/permission-explainer.ts';
 
   let {
     documentName,

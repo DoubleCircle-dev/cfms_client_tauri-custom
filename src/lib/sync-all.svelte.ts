@@ -26,13 +26,13 @@ import {
   listDownloadFiles,
   moveDownloadFile,
   type QueuedDocumentDownload,
-} from '$lib/api/files';
-import { isDocumentAccessDenied } from '$lib/api/server-errors';
-import { getSyncGitTrackingEnabled, type SyncOverwriteStrategy } from '$lib/api/settings';
-import type { ServerDirectoryEntry, ServerDocumentEntry } from '$lib/api/types';
-import { deniedDocuments } from '$lib/denied-documents.svelte';
-import { dialogStore } from '$lib/shared/ui/dialogs.svelte';
-import { downloadStore, notificationStore } from '$lib/stores.svelte';
+} from '#lib/api/files.ts';
+import { isDocumentAccessDenied } from '#lib/api/server-errors.ts';
+import { getSyncGitTrackingEnabled, type SyncOverwriteStrategy } from '#lib/api/settings.ts';
+import type { ServerDirectoryEntry, ServerDocumentEntry } from '#lib/api/types.ts';
+import { deniedDocuments } from '#lib/denied-documents.svelte.ts';
+import { dialogStore } from '#lib/shared/ui/dialogs.svelte.ts';
+import { downloadStore, notificationStore } from '#lib/stores.svelte.ts';
 
 // ---------------------------------------------------------------------------
 // Path helpers
@@ -383,14 +383,14 @@ async function defaultConflictResolver(
         value: 'force_overwrite',
         label: get(t)('settings.fileSync.overwriteForce'),
         allLabel: get(t)('files.syncConflictAllOverwrite'),
-        icon: 'update',
+        icon: 'arrowSync',
         intent: 'danger',
       },
       {
         value: 'skip',
         label: get(t)('settings.fileSync.overwriteSkip'),
         allLabel: get(t)('files.syncConflictAllSkip'),
-        icon: 'cancel',
+        icon: 'dismiss',
       },
     ],
   });

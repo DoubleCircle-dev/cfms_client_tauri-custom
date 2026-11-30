@@ -6,7 +6,7 @@
   import { getSetting, setSetting } from '#lib/api.ts';
   import { appUpdateState } from '#lib/features/updates/app-update-state.svelte.ts';
   import { formatUpdatePauseDate } from '#lib/features/updates/update-notifications.ts';
-  import type { UpdateChannel } from '#lib/api/updates.ts';
+  import type { UpdateChannel, UpdateSource } from '#lib/api/updates.ts';
   import {
     ACTIVE_UPDATE_CHECK_PAUSE,
     createUpdateCheckPause,
@@ -17,10 +17,13 @@
   import { dialogStore } from '#lib/shared/ui/dialogs.svelte.ts';
   import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
   import Icon from '#lib/shared/ui/Icon.svelte';
+  import MdSwitch from '#lib/shared/ui/MdSwitch.svelte';
   import SettingsPageHeader from '#lib/shared/ui/SettingsPageHeader.svelte';
   import SettingsRadioGroup, { type SettingsRadioOption } from '#lib/shared/ui/SettingsRadioGroup.svelte';
+  import { focusRovingItem } from '#lib/shared/ui/keyboard.ts';
 
   const channels: UpdateChannel[] = ['stable', 'beta', 'alpha'];
+  const sources: UpdateSource[] = ['official', 'custom'];
   const channelOptions = $derived<SettingsRadioOption<UpdateChannel>[]>(
     channels.map((item) => ({
       value: item,
@@ -37,11 +40,14 @@
   const autoSave = createAutoSave({
     onError: (message) => {
       channel = appUpdateState.channel;
+      source = appUpdateState.source;
+      mirrorAcceleration = appUpdateState.mirrorAcceleration;
       error = message;
     },
   });
 
   const pause = $derived(appUpdateState.automaticCheckPause);
+  const sourceDescription = $derived($t(`settings.updates.${source}Description`));
   const automaticChecksPaused = $derived(appUpdateState.isAutomaticCheckPaused);
   const automaticCheckStatus = $derived.by(() => {
     if (pause.mode === 'indefinite') return $t('settings.updates.pausedIndefinitely');
@@ -95,6 +101,14 @@
       await setSetting('update_channel', nextChannel);
       appUpdateState.setChannel(nextChannel);
     });
+  }
+
+  function handleChannelKeydown(event: KeyboardEvent) {
+    const next = focusRovingItem(event, event.currentTarget as HTMLElement, {
+      selector: '[data-radio-item]',
+      orientation: 'both',
+    });
+    next?.click();
   }
 
   async function applySource(nextSource: UpdateSource) {
@@ -346,7 +360,7 @@
             onclick={() => applySource(item)}
           >
             <span class="channel-icon" aria-hidden="true">
-              <Icon name={source === item ? 'radioChecked' : 'radioUnchecked'} filled={source === item} size="20px" />
+              <Icon name={source === item ? 'radioButton' : 'circle'} filled={source === item} size="20px" />
             </span>
             <span class="channel-copy">
               <span class="channel-name">{$t(`settings.updates.${item}`)}</span>

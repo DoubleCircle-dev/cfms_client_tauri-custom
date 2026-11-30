@@ -1,15 +1,15 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import { open } from '$lib/shared/platform/native-dialog';
-  import { openUrl } from '$lib/shared/platform/native-opener';
+  import { open } from '#lib/shared/platform/native-dialog.ts';
+  import { openUrl } from '#lib/shared/platform/native-opener.ts';
 
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import IconButton from '$lib/shared/ui/IconButton.svelte';
-  import { DEFAULT_ROOM_NAMES, DEFAULT_USER_NAMES } from '$lib/chatbox/names';
-  import { findReplySourceSpan, type ReplySourceSpan } from '$lib/chat/reply-reference';
-  import { isScrolledToBottom, isScrolledToTop, SCROLL_EDGE_TOLERANCE } from '$lib/scroll-edges';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import IconButton from '#lib/shared/ui/IconButton.svelte';
+  import { DEFAULT_ROOM_NAMES, DEFAULT_USER_NAMES } from '#lib/chatbox/names.ts';
+  import { findReplySourceSpan, type ReplySourceSpan } from '#lib/chat/reply-reference.ts';
+  import { isScrolledToBottom, isScrolledToTop, SCROLL_EDGE_TOLERANCE } from '#lib/scroll-edges.ts';
   import {
     getDocument,
     listDirectory,
@@ -19,10 +19,10 @@
     scanLocalChatbox,
     uploadChatRecord,
     type LocalChatboxReadError,
-  } from '$lib/api/files';
-  import { isAccessDeniedError } from '$lib/api/server-errors';
-  import { authStore, notificationStore } from '$lib/stores.svelte';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
+  } from '#lib/api/files.ts';
+  import { isAccessDeniedError } from '#lib/api/server-errors.ts';
+  import { authStore, notificationStore } from '#lib/stores.svelte.ts';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
 
   const ROOM_NAMES_KEY = 'cfms:chatbox:roomNames';
   const USER_NAMES_KEY = 'cfms:chatbox:userNames';
@@ -1012,7 +1012,7 @@
         </FluentButton>
       {/if}
       <IconButton
-        icon="refresh"
+        icon="arrowClockwise"
         label={$t('chat.refresh')}
         disabled={loadingRooms}
         onclick={() => refresh()}
@@ -1028,7 +1028,7 @@
 
   {#if error}
     <div class="chat-error" role="alert">
-      <Icon name="errorFilled" size="18px" />
+      <Icon name="errorCircle" size="18px" />
       <span>{error}</span>
     </div>
   {/if}
@@ -1120,7 +1120,7 @@
                 class:chat-action--active={showNonformat}
                 onclick={() => (showNonformat = !showNonformat)}
               >
-                <Icon name="formatListBulleted" size="16px" />
+                <Icon name="textBulletListLtr" size="16px" />
                 <span>{$t('chat.nonformat', { values: { count: nonformatLineCount() } })}</span>
               </button>
             {/if}
@@ -1166,7 +1166,7 @@
                         title={$t('chat.restoreUserName')}
                         onclick={() => clearUserNameOverride(message.user)}
                       >
-                        <Icon name="undo" size="14px" />
+                        <Icon name="arrowUndo" size="14px" />
                       </button>
                     {/if}
                     <span class="chat-msg-time">{message.time}</span>
@@ -1219,7 +1219,7 @@
               aria-label={$t('chat.scrollToTop')}
               onclick={() => scrollMessagesTo('top')}
             >
-              <Icon name="arrowUpward" size="16px" />
+              <Icon name="arrowUp" size="16px" />
             </button>
           {/if}
           {#if !atMessagesBottom}
@@ -1230,7 +1230,7 @@
               aria-label={$t('chat.scrollToBottom')}
               onclick={() => scrollMessagesTo('bottom')}
             >
-              <Icon name="arrowDownward" size="16px" />
+              <Icon name="arrowDown" size="16px" />
             </button>
           {/if}
         </div>
@@ -1239,7 +1239,7 @@
         {#if selectedRoom.unreadableRecords.length > 0}
           <section class="chat-unreadable-records" aria-labelledby="chat-unreadable-records-title">
             <h3 id="chat-unreadable-records-title">
-              <Icon name="lock" size="16px" />
+              <Icon name="lockClosed" size="16px" />
               {$t('chat.unreadableRecordsTitle')}
             </h3>
             {#each selectedRoom.unreadableRecords as record, index (`${record.source}:${record.file}:${index}`)}
@@ -1354,7 +1354,7 @@
                 appearance="primary"
                 disabled={uploadingChatRecord || !composeMessage.trim()}
               >
-                <Icon name="arrowForward" size="16px" />
+                <Icon name="arrowRight" size="16px" />
                 <span>{$t(uploadingChatRecord ? 'chat.sendingMessage' : 'chat.speak')}</span>
               </FluentButton>
             </div>
@@ -1377,7 +1377,7 @@
                 title={$t('chat.downloadQueued', { values: { name: attachment.name } })}
                 onclick={() => downloadAttachment(attachment)}
               >
-                <Icon name="attachment" size="14px" />
+                <Icon name="attach" size="14px" />
                 <span>{$t('chat.attachment', { values: { index: index + 1 } })}: {attachment.name}</span>
               </button>
             {/each}

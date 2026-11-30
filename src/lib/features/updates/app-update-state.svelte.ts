@@ -7,6 +7,7 @@ import {
   type AppUpdateMetadata,
   type UpdateChannel,
   type UpdateProgressSnapshot,
+  type UpdateSource,
 } from '#lib/api/updates.ts';
 import {
   updateNotificationReporter,

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DownloadTaskDto, ServerDocumentEntry } from '$lib/api';
-import { downloadStore } from '$lib/stores.svelte';
+import type { DownloadTaskDto, ServerDocumentEntry } from '#lib/api.ts';
+import { downloadStore } from '#lib/stores.svelte.ts';
 import { deniedDocuments } from './denied-documents.svelte';
 import {
   DENIED_FOLDER_MARKER_FILENAME,
@@ -40,9 +40,9 @@ const dialogs = vi.hoisted(() => ({
   resolveConflicts: vi.fn(),
 }));
 
-vi.mock('$lib/api/files', () => files);
-vi.mock('$lib/api/settings', () => settings);
-vi.mock('$lib/shared/ui/dialogs.svelte', () => ({ dialogStore: dialogs }));
+vi.mock('#lib/api/files.ts', () => files);
+vi.mock('#lib/api/settings.ts', () => settings);
+vi.mock('#lib/shared/ui/dialogs.svelte.ts', () => ({ dialogStore: dialogs }));
 // The engine only needs a formatter. Initialising the real locale in a unit test
 // is noise, and formatting throws while no locale is set.
 vi.mock('svelte-i18n', () => ({

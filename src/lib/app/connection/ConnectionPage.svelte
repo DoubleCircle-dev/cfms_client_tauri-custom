@@ -281,7 +281,7 @@ import { serverStateStore } from "#lib/features/connection/connection-state.svel
         aria-label={$t('tools.title')}
         onclick={() => openUtilityFromToolbar('/home/tools')}
       >
-        <Icon name="tools" size="18px" />
+        <Icon name="toolbox" size="18px" />
       </FluentButton>
       <FluentButton appearance="subtle" iconOnly
         type="button"

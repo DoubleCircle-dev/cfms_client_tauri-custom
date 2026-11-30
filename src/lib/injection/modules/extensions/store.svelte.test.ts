@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   ExtensionOverview,
   ExtensionScheduleTask,
-} from '$lib/injection/modules/extensions/api';
+} from '#lib/injection/modules/extensions/api.ts';
 
 const mocks = vi.hoisted(() => ({
   getExtensionOverview: vi.fn(),
@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }));
-vi.mock('$lib/injection/modules/extensions/api', () => ({
+vi.mock('#lib/injection/modules/extensions/api.ts', () => ({
   getExtensionOverview: mocks.getExtensionOverview,
   installExtensionFromCatalog: mocks.installExtensionFromCatalog,
   refreshExtensionCatalog: mocks.refreshExtensionCatalog,
@@ -25,13 +25,13 @@ vi.mock('$lib/injection/modules/extensions/api', () => ({
   setExtensionEnabled: mocks.setExtensionEnabled,
   updateExtensionSchedule: mocks.updateExtensionSchedule,
 }));
-vi.mock('$lib/injection/modules/extensions/workflows', () => ({
+vi.mock('#lib/injection/modules/extensions/workflows.ts', () => ({
   runExtensionWorkflow: mocks.runExtensionWorkflow,
 }));
-vi.mock('$lib/injection/modules/extensions/trust', () => ({
+vi.mock('#lib/injection/modules/extensions/trust.ts', () => ({
   canAutoUpdateExtension: vi.fn(),
 }));
-vi.mock('$lib/stores.svelte', () => ({
+vi.mock('#lib/stores.svelte.ts', () => ({
   notificationStore: { error: vi.fn(), success: vi.fn() },
 }));
 

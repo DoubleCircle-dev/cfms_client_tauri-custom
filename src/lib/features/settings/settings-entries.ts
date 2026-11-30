@@ -1,5 +1,7 @@
 import type { IconName } from '#lib/shared/ui/icons.ts';
 import { isMobilePlatform } from '#lib/shared/platform/platform.ts';
+import type { SettingsEntry, SettingsGroupId } from './settings-entry';
+import { isCustomFeatureEnabled, mergeSettingsEntries } from '#lib/injection/registry.ts';
 
 export type { SettingsEntry, SettingsGroupId, SettingsPlatformScope } from './settings-entry';
 

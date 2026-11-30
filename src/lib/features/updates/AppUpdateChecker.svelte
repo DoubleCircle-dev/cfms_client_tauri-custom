@@ -285,7 +285,7 @@
       </div>
       {#if mirrorLabel}
         <p class="mirror-label">
-          <Icon name="mirrorDownload" size="14px" />
+          <Icon name="cloudArrowDown" size="14px" />
           {mirrorLabel}
         </p>
       {/if}

@@ -10,7 +10,7 @@ import {
   isPermissionGranted,
   requestPermission,
   sendNotification,
-} from '$lib/shared/platform/native-notifications';
+} from '#lib/shared/platform/native-notifications.ts';
 import { get } from 'svelte/store';
 import { _ as t } from 'svelte-i18n';
 import { isTauriRuntime } from './tauri-runtime';

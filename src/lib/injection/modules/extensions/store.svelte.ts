@@ -1,4 +1,4 @@
-import { listen } from '$lib/shared/platform/native-events';
+import { listen } from '#lib/shared/platform/native-events.ts';
 import {
   getExtensionOverview,
   installExtensionFromCatalog,
@@ -11,11 +11,11 @@ import {
   type ExtensionCatalog,
   type ExtensionOverview,
   type ExtensionScheduleTask,
-} from '$lib/injection/modules/extensions/api';
-import { runExtensionWorkflow } from '$lib/injection/modules/extensions/workflows';
-import { getScheduleDueAt, isScheduleOccurrenceMissed } from '$lib/injection/modules/extensions/schedule-timing';
-import { canAutoUpdateExtension } from '$lib/injection/modules/extensions/trust';
-import { notificationStore } from '$lib/stores.svelte';
+} from '#lib/injection/modules/extensions/api.ts';
+import { runExtensionWorkflow } from '#lib/injection/modules/extensions/workflows.ts';
+import { getScheduleDueAt, isScheduleOccurrenceMissed } from '#lib/injection/modules/extensions/schedule-timing.ts';
+import { canAutoUpdateExtension } from '#lib/injection/modules/extensions/trust.ts';
+import { notificationStore } from '#lib/stores.svelte.ts';
 
 class ExtensionsStore {
   overview = $state<ExtensionOverview | null>(null);

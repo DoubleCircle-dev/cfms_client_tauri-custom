@@ -11,7 +11,7 @@ export const extensions: CustomModule = {
       entry: {
         labelKey: 'settings.extensions.title',
         descriptionKey: 'settings.extensions.description',
-        icon: 'extensions',
+        icon: 'puzzlePiece',
         href: '/home/settings/custom-extensions',
         group: 'maintenance',
         feature: 'extensions',

@@ -16,8 +16,8 @@
 // every check re-tests it — because the only thing that is really permanent is
 // that access rules can change at any time.
 
-import { getDocumentInfo } from '$lib/api/files';
-import { isDocumentAccessDenied } from '$lib/api/server-errors';
+import { getDocumentInfo } from '#lib/api/files.ts';
+import { isDocumentAccessDenied } from '#lib/api/server-errors.ts';
 
 const KEY_PREFIX = 'cfms:denied-documents:v1';
 

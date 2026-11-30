@@ -17,6 +17,7 @@
   import Icon from '#lib/shared/ui/Icon.svelte';
   import FileObjectDialogs from '#lib/features/files/FileObjectDialogs.svelte';
   import HomeRecordPanel from '#lib/features/files/HomeRecordPanel.svelte';
+  import FileCheckHistoryPanel from '#lib/features/files/FileCheckHistoryPanel.svelte';
   import SearchPreviewList from '#lib/features/files/SearchPreviewList.svelte';
   import ServerSearchView from '#lib/features/files/ServerSearchView.svelte';
   import {
@@ -783,6 +784,8 @@
   actions={fileActions}
   canListUsers={authStore.permissions.includes('list_users')}
   canListGroups={authStore.permissions.includes('list_groups')}
+  permissions={authStore.permissions}
+  groups={authStore.groups}
 />
 
 <style>

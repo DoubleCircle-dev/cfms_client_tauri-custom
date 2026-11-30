@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const files = vi.hoisted(() => ({ getDocumentInfo: vi.fn() }));
-vi.mock('$lib/api/files', () => files);
+vi.mock('#lib/api/files.ts', () => files);
 
 import { deniedDocuments } from './denied-documents.svelte';
 

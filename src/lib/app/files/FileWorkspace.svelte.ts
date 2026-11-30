@@ -13,6 +13,7 @@ import {
   createDirectory,
   deleteDirectory,
   deleteDocument,
+  getDocument,
   getDirectoryInfo,
   getDocumentInfo,
   moveDirectory,
@@ -54,6 +55,7 @@ import { pickDirectory, type SelectedDirectory } from '#lib/shared/platform/dire
 import { normalizeDirectoryId, ROOT_DIRECTORY_ID, sameDirectoryId, type DirectoryBreadcrumbSegment } from '#lib/features/files/file-browser.ts';
 import {
   directoryToRecord,
+  documentToRecord,
   type FilePreferenceScope,
   rememberVisit,
 } from '#lib/features/files/file-preferences.ts';
@@ -119,6 +121,17 @@ import { floatingProgressStore } from "#lib/shared/notifications/progress.svelte
 import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
 import { serverStateStore } from "#lib/features/connection/connection-state.svelte.ts";
 import { uploadStore } from "#lib/features/transfers/upload-state.svelte.ts";
+import { cancelDownload, getDownloadTasks } from '#lib/api/downloads.ts';
+import { openDownloadedDocument } from '#lib/api/files.ts';
+import type { DownloadTaskDto, DownloadTaskStatus } from '#lib/api/types.ts';
+import { downloadStore } from '#lib/features/transfers/download-state.svelte.ts';
+import { fileUpdateTracker } from '#lib/file-update-tracker.svelte.ts';
+import {
+  loadServerDocument,
+  makeDownloadPath,
+  readLocalDocumentState,
+  readLocalDocumentStates,
+} from '#lib/sync-all.svelte.ts';
 import { startDirectoryDownload } from '#lib/features/transfers/directory-download-controller.ts';
 import { fromStore } from 'svelte/store';
 
@@ -1741,7 +1754,7 @@ export function createFileWorkspace() {
         if (!(await openDownloadedDocument(documentDownloadPath(doc)))) return 'missing';
       } catch (cause) {
         if (isAccessDeniedError(cause)) {
-          documentAccessDenied = { name: doc.title, id: doc.id, accessedAt: Date.now() };
+          objectActions.documentAccessDenied = { name: doc.title, id: doc.id, accessedAt: Date.now() };
         } else {
           error = formatUserFacingError(cause);
         }
@@ -1829,7 +1842,7 @@ export function createFileWorkspace() {
       await refreshDownloadedFileIds();
     } catch (cause) {
       if (isAccessDeniedError(cause)) {
-        documentAccessDenied = { name: doc.title, id: doc.id, accessedAt: Date.now() };
+        objectActions.documentAccessDenied = { name: doc.title, id: doc.id, accessedAt: Date.now() };
       } else {
         error = formatUserFacingError(cause);
       }
@@ -3404,6 +3417,8 @@ export function createFileWorkspace() {
     handleAddressSubmit,
     handleBatchMoveToTarget,
     handleBreadcrumbNavigate,
+    handleCancelDownload,
+    handleCancelOpenDocument,
     handleDocumentActivate,
     handleDocumentClick,
     handleDragSelection,
@@ -3440,6 +3455,15 @@ export function createFileWorkspace() {
     get navigationUnavailable() { return navigationUnavailable; },
     get nodeLookupEnabled() { return nodeLookupEnabled; },
     get objectActions() { return objectActions; },
+    get outdatedDocumentIds() { return outdatedDocumentIds; },
+    get downloadingDocumentIds() { return downloadingDocIds; },
+    get downloadingDocumentProgress() { return downloadingDocProgress; },
+    get openingInProgressDocumentIds() { return openingDocumentIds; },
+    get openingInProgressProgress() { return openingDocumentProgress; },
+    get recentlyUpdatedDocumentIds() { return fileUpdateTracker.recentlyUpdatedDocumentIds; },
+    get recentlyUpdatedFolderIds() { return fileUpdateTracker.recentlyUpdatedFolderIds; },
+    get notUpdatedDocumentIds() { return fileUpdateTracker.notUpdatedDocumentIds; },
+    get notUpdatedFolderIds() { return fileUpdateTracker.notUpdatedFolderIds; },
     openSearchView,
     retryDirectoryLoad,
     get searchInput() { return searchInput; },

@@ -1,4 +1,4 @@
-import type { ExtensionScheduleTask } from '$lib/injection/modules/extensions/api';
+import type { ExtensionScheduleTask } from '#lib/injection/modules/extensions/api.ts';
 
 export function getScheduleDueAt(task: ExtensionScheduleTask, now: number): number | null {
   const lastRunAt = task.last_run_at ?? task.created_at;

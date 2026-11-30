@@ -494,6 +494,8 @@
   actions={workspace.objectActions}
   canListUsers={authStore.permissions.includes('list_users')}
   canListGroups={authStore.permissions.includes('list_groups')}
+  permissions={authStore.permissions}
+  groups={authStore.groups}
 />
 
 {#if workspace.batchMoveDialog}

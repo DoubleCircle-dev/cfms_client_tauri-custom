@@ -8,7 +8,7 @@ export const fileSync: CustomModule = {
       entry: {
         labelKey: 'settings.fileSync.title',
         descriptionKey: 'settings.fileSync.description',
-        icon: 'update',
+        icon: 'arrowSync',
         href: '/home/settings/file-sync',
         group: 'dataOperations',
         scopeKey: 'settings.overview.scope.accountDevice',

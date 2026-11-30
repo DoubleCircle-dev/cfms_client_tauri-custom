@@ -10,13 +10,13 @@
 
 import { _ as t } from 'svelte-i18n';
 import { get } from 'svelte/store';
-import { notificationStore } from '$lib/stores.svelte';
-import { fileUpdateTracker } from '$lib/file-update-tracker.svelte';
+import { notificationStore } from '#lib/stores.svelte.ts';
+import { fileUpdateTracker } from '#lib/file-update-tracker.svelte.ts';
 import {
   getFileAutoCheckState,
   subscribeFileAutoCheck,
   type FileAutoCheckReport,
-} from '$lib/file-auto-check';
+} from '#lib/file-auto-check.ts';
 
 let unsubscribe: (() => void)[] | null = null;
 let initialized = false;

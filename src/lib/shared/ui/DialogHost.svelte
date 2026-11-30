@@ -188,7 +188,7 @@
                 class="conflict-bulk-btn"
                 onclick={() => applyStrategyToAll(strategy.value)}
               >
-                <Icon name={strategy.icon ?? 'block'} size="16px" />
+                <Icon name={strategy.icon ?? 'prohibited'} size="16px" />
                 <span>{strategy.allLabel}</span>
               </button>
             {/each}

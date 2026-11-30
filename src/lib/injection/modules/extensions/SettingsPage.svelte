@@ -1,9 +1,9 @@
 <script lang="ts">
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
-  import IconButton from '$lib/shared/ui/IconButton.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
+  import IconButton from '#lib/shared/ui/IconButton.svelte';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import { open } from '$lib/shared/platform/native-dialog';
+  import { open } from '#lib/shared/platform/native-dialog.ts';
   import { _ as t } from 'svelte-i18n';
   import {
     importExtensionPackage,
@@ -14,15 +14,15 @@
     MAINTAINER_EXTENSION_KEY_ID,
     type ExtensionCapability,
     type ExtensionInstallation,
-  } from '$lib/injection/modules/extensions/api';
-  import { extensionsStore } from '$lib/injection/modules/extensions/store.svelte';
-  import { classifyExtensionTrust, type ExtensionTrustLevel } from '$lib/injection/modules/extensions/trust';
-  import { isCustomFeatureEnabled } from '$lib/injection/registry';
-  import { authStore, notificationStore } from '$lib/stores.svelte';
-  import { isAndroidPlatform, isMobilePlatform } from '$lib/shared/platform/platform';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
+  } from '#lib/injection/modules/extensions/api.ts';
+  import { extensionsStore } from '#lib/injection/modules/extensions/store.svelte.ts';
+  import { classifyExtensionTrust, type ExtensionTrustLevel } from '#lib/injection/modules/extensions/trust.ts';
+  import { isCustomFeatureEnabled } from '#lib/injection/registry.ts';
+  import { authStore, notificationStore } from '#lib/stores.svelte.ts';
+  import { isAndroidPlatform, isMobilePlatform } from '#lib/shared/platform/platform.ts';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
 
   let busy = $state<string | null>(null);
   let catalogBusy = $state(false);
@@ -157,7 +157,7 @@
   onclick={importPackage}
   appearance="subtle"
   class="secondary"
-><Icon name="uploadFile" size="18px" />{$t('settings.extensions.import')}</FluentButton>{/if}
+><Icon name="documentArrowUp" size="18px" />{$t('settings.extensions.import')}</FluentButton>{/if}
   </header>
 
   <section class="notice"><Icon name="info" size="22px" /><p>{$t('settings.extensions.previewNotice')}</p></section>
@@ -176,14 +176,14 @@
     {#if extensionsStore.loading && !extensionsStore.overview}
       <div class="loading"><ProgressRing size={26} label={$t('common.loading')} /></div>
     {:else if (extensionsStore.overview?.installed.length ?? 0) === 0}
-      <div class="empty"><Icon name="extensions" size="34px" /><strong>{$t('settings.extensions.noneInstalled')}</strong><p>{$t('settings.extensions.noneInstalledHint')}</p></div>
+      <div class="empty"><Icon name="puzzlePiece" size="34px" /><strong>{$t('settings.extensions.noneInstalled')}</strong><p>{$t('settings.extensions.noneInstalledHint')}</p></div>
     {:else}
       <div class="cards">
         {#each extensionsStore.overview?.installed ?? [] as installation (installation.manifest.id)}
           {@const accountState = extensionsStore.overview?.accountStates[installation.manifest.id]}
           {@const trustLevel = classifyExtensionTrust(installation.signing_key_id, installation.state === 'bundled')}
           <article class="extension-card cfms-content-surface">
-            <div class="extension-icon"><Icon name="extensions" size="24px" /></div>
+            <div class="extension-icon"><Icon name="puzzlePiece" size="24px" /></div>
             <div class="extension-copy">
               <h3>{installation.manifest.name}</h3>
               <p>{installation.manifest.description}</p>
@@ -232,7 +232,7 @@
       <div class="section-title cfms-heading-copy">
         <div class="cfms-heading-row">
           <h2>{$t('settings.extensions.catalogTitle')}</h2>
-          <IconButton icon="refresh" label={$t('common.refresh')} disabled={catalogBusy || !extensionsStore.overview?.trustedKeysConfigured} onclick={refreshCatalog} />
+          <IconButton icon="arrowClockwise" label={$t('common.refresh')} disabled={catalogBusy || !extensionsStore.overview?.trustedKeysConfigured} onclick={refreshCatalog} />
         </div>
         <p>{$t('settings.extensions.catalogHint')}</p>
       </div>
@@ -241,7 +241,7 @@
           {@const isInstalled = extensionsStore.overview?.installed.some((item) => item.manifest.id === entry.manifest.id && item.manifest.version === entry.manifest.version)}
           {@const trustLevel = classifyExtensionTrust(entry.key_id)}
           <article class="extension-card catalog-card" class:revoked={entry.revoked}>
-            <div class="extension-icon"><Icon name={entry.revoked ? 'block' : 'extensions'} size="24px" /></div>
+            <div class="extension-icon"><Icon name={entry.revoked ? 'prohibited' : 'puzzlePiece'} size="24px" /></div>
             <div class="extension-copy">
               <h3>{entry.manifest.name}</h3>
               <p>{entry.manifest.description}</p>

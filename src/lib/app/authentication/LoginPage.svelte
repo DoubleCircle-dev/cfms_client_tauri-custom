@@ -15,6 +15,7 @@
   import FluentTextInput from "#lib/shared/ui/FluentTextInput.svelte";
   import FluentButton from "#lib/shared/ui/FluentButton.svelte";
   import MdOutlinedField from "#lib/shared/ui/MdOutlinedField.svelte";
+  import MdCheckbox from "#lib/shared/ui/MdCheckbox.svelte";
   import ModalFrame from "#lib/shared/ui/ModalFrame.svelte";
   import CorruptedPreferenceDialog from "#lib/features/authentication/CorruptedPreferenceDialog.svelte";
   import AuthenticationDialog from "#lib/features/authentication/AuthenticationDialog.svelte";
@@ -149,11 +150,11 @@
                     ? $t('login.savedAccountWithPassword', { values: { username: account.username } })
                     : account.username}
                 >
-                  <span class="saved-account-chip__icon"><Icon name="accountCircle" size="14px" /></span>
+                  <span class="saved-account-chip__icon"><Icon name="personCircle" size="14px" /></span>
                   <span class="saved-account-chip__name">{account.username}</span>
                   {#if account.hasPassword}
                     <span class="saved-account-chip__lock" title={$t('login.passwordSaved')}>
-                      <Icon name="lock" size="11px" />
+                      <Icon name="lockClosed" size="11px" />
                     </span>
                   {/if}
                   <span
@@ -170,7 +171,7 @@
                       }
                     }}
                   >
-                    <Icon name="close" size="12px" />
+                    <Icon name="dismiss" size="12px" />
                   </span>
                 </button>
               {/each}

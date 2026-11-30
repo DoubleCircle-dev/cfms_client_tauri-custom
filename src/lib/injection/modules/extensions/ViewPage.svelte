@@ -2,8 +2,8 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
-  import ExtensionPageRenderer from '$lib/injection/modules/extensions/ExtensionPageRenderer.svelte';
-  import { isCustomFeatureEnabled } from '$lib/injection/registry';
+  import ExtensionPageRenderer from '#lib/injection/modules/extensions/ExtensionPageRenderer.svelte';
+  import { isCustomFeatureEnabled } from '#lib/injection/registry.ts';
 
   const extensionId = $derived(page.url.searchParams.get('extension') ?? '');
   const pageId = $derived(page.url.searchParams.get('page') ?? '');

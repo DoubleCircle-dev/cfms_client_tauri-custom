@@ -1,4 +1,4 @@
-import { getCustomPublicUtilityRoutes } from '$lib/injection/registry';
+import { getCustomPublicUtilityRoutes } from '#lib/injection/registry.ts';
 
 const PUBLIC_UTILITY_ROUTES: readonly string[] = [
   '/home/about',

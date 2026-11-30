@@ -1,4 +1,4 @@
-import { MAINTAINER_EXTENSION_KEY_ID } from '$lib/injection/modules/extensions/api';
+import { MAINTAINER_EXTENSION_KEY_ID } from '#lib/injection/modules/extensions/api.ts';
 
 export type ExtensionTrustLevel = 'bundled' | 'maintainer' | 'third_party' | 'unknown';
 

@@ -42,6 +42,7 @@ import {
   serverRetryAfterSeconds,
   serverErrorStatus,
   type AuthStatus,
+  type CredentialSummary,
   type ServerState,
 } from "#lib/api.ts";
 import { downloadStore } from "#lib/features/transfers/download-state.svelte.ts";
@@ -736,7 +737,7 @@ export function createLoginFlow() {
       if (!await runLoadingPhases(username, password, authResult.has_server_preference_dek === true, authResult.needs_preference_dek_setup === true)) return;
 
       await info("Loading phases complete, finalizing auth state...");
-      await finalizeAuthenticatedLogin(authResult);
+      await finalizeAuthenticatedLogin(authResult, password);
     } catch (e) {
       const throttleError = throttledMessage(e);
       if (throttleError) {
@@ -980,20 +981,5 @@ export function createLoginFlow() {
     get successMessage() { return successMessage; },
     set successMessage(value) { successMessage = value; },
     switchLoginMethod,
-    get username() {
-      return username;
-    },
-
-    set username(value) {
-      username = value;
-    },
-
-    get usernameInput() {
-      return usernameInput;
-    },
-
-    set usernameInput(value) {
-      usernameInput = value;
-    }
   };
 }

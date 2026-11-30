@@ -6,13 +6,13 @@
 // deleted items.  Also tracks which files / folders are "not updated"
 // (stale) for visual indicators.
 
-import type { ServerDirectoryEntry, ServerDocumentEntry } from '$lib/api';
-import { checkDownloadsExist, deleteDownloadFile, listDownloadFiles } from '$lib/api/files';
-import { getSetting, setSetting } from '$lib/api/settings';
-import { isDocumentAccessDenied } from '$lib/api/server-errors';
-import { browserPreviewMode, isTauriRuntime } from '$lib/tauri-runtime';
-import { rebaseFileAutoCheckSchedule, type ExtensionCheckHistoryRecord, type FileAutoCheckReport } from '$lib/file-auto-check';
-import { deniedDocuments } from '$lib/denied-documents.svelte';
+import type { ServerDirectoryEntry, ServerDocumentEntry } from '#lib/api.ts';
+import { checkDownloadsExist, deleteDownloadFile, listDownloadFiles } from '#lib/api/files.ts';
+import { getSetting, setSetting } from '#lib/api/settings.ts';
+import { isDocumentAccessDenied } from '#lib/api/server-errors.ts';
+import { browserPreviewMode, isTauriRuntime } from '#lib/tauri-runtime.ts';
+import { rebaseFileAutoCheckSchedule, type ExtensionCheckHistoryRecord, type FileAutoCheckReport } from '#lib/file-auto-check.ts';
+import { deniedDocuments } from '#lib/denied-documents.svelte.ts';
 import {
   DENIED_FOLDER_MARKER_FILENAME,
   EMPTY_FOLDER_MARKER_FILENAME,
@@ -23,7 +23,7 @@ import {
   makeDownloadPath,
   recordFolderHistoryMarker,
   readLocalDocumentStates,
-} from '$lib/sync-all.svelte';
+} from '#lib/sync-all.svelte.ts';
 
 /** How long (in ms) an item stays flagged as "recently updated" before the indicator fades. */
 const UPDATE_VISIBILITY_MS = 24 * 60 * 60 * 1000; // 24 hours

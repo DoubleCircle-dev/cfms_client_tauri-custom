@@ -1,4 +1,4 @@
-import type { PermissionEntry } from '$lib/api';
+import type { PermissionEntry } from '#lib/api.ts';
 
 export type PermissionEntryState = 'active' | 'scheduled' | 'expired';
 

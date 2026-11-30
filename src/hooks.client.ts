@@ -10,7 +10,7 @@
 // `tauri build` failed on the app entry while `pnpm dev` (which never transpiles
 // the entry for a browser target) stayed happy.
 
-import { installBrowserPreview } from '$lib/dev/browser-preview';
+import { installBrowserPreview } from '#lib/dev/browser-preview.ts';
 
 /** Runs once, before the app starts; a no-op outside the dev browser preview. */
 export async function init(): Promise<void> {

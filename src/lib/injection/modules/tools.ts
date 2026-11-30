@@ -10,7 +10,7 @@ export const tools: CustomModule = {
       id: 'tools',
       labelKey: 'tools.title',
       href: '/home/tools',
-      icon: 'tools',
+      icon: 'toolbox',
       exact: true,
       slot: 'belowFavorites',
     },

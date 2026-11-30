@@ -35,6 +35,17 @@ import { notificationStore } from "#lib/shared/notifications/notifications.svelt
   import { shouldOfferConnectionReturn } from '#lib/app/public-utility-navigation.ts';
   import { transitionOutOfSession } from '#lib/app/session-exit.ts';
   import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
+  import { deniedDocuments } from '#lib/denied-documents.svelte.ts';
+  import { fileUpdateTracker } from '#lib/file-update-tracker.svelte.ts';
+  import { refreshFileAutoCheckState } from '#lib/file-auto-check-events.ts';
+  import { extensionsStore } from '#lib/injection/modules/extensions/store.svelte.ts';
+  import { isIconName } from '#lib/injection/icons.ts';
+  import {
+    getCustomNavigationItems,
+    getCustomRouteTitle,
+    isCustomFeatureEnabled,
+    type CustomNavigationItem,
+  } from '#lib/injection/registry.ts';
 
   let { children }: { children: Snippet } = $props();
 
@@ -110,7 +121,7 @@ import { notificationStore } from "#lib/shared/notifications/notifications.svelt
       id: item.id,
       label: $t(item.labelKey),
       href: item.href,
-      icon: isIconName(item.icon) ? item.icon : 'extensions',
+      icon: isIconName(item.icon) ? item.icon : 'puzzlePiece',
       exact: item.exact ?? true,
     });
     const visible = getCustomNavigationItems()
@@ -150,8 +161,8 @@ import { notificationStore } from "#lib/shared/notifications/notifications.svelt
     if (path === '/home/files') return $t('workspace.fileManagement');
     if (path === '/home/tasks') return $t('workspace.transfers');
     if (path === '/home/custom-extensions/view') {
-      const extensionId = $page.url.searchParams.get('extension');
-      const pageId = $page.url.searchParams.get('page');
+      const extensionId = page.url.searchParams.get('extension');
+      const pageId = page.url.searchParams.get('page');
       const installation = extensionsStore.enabledInstallations.find((item) => item.manifest.id === extensionId);
       return installation?.manifest.entrypoints.navigation.find((entry) => entry.page === pageId)?.label
         ?? installation?.manifest.name

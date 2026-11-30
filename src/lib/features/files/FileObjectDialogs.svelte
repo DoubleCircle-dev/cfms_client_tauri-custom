@@ -4,6 +4,7 @@
   import AccessRulesManager from '#lib/features/access/AccessRulesManager.svelte';
   import BatchAccessRulesDialog from '#lib/features/access/BatchAccessRulesDialog.svelte';
   import type { FileObjectActions } from '#lib/features/files/file-object-actions.svelte.ts';
+  import { fileUpdateTracker } from '#lib/file-update-tracker.svelte.ts';
   import MoveTargetDialog from '#lib/features/files/MoveTargetDialog.svelte';
   import { laneX } from '#lib/features/files/revision-graph.ts';
   import { shortIdentifier } from '#lib/shared/format/identifiers.ts';
@@ -17,9 +18,11 @@
     actions: FileObjectActions;
     canListUsers: boolean;
     canListGroups: boolean;
+    permissions: string[];
+    groups: string[];
   }
 
-  let { actions, canListUsers, canListGroups }: Props = $props();
+  let { actions, canListUsers, canListGroups, permissions, groups }: Props = $props();
 </script>
 
 {#if actions.documentAccessDenied}
@@ -27,6 +30,8 @@
     documentName={actions.documentAccessDenied.name}
     documentId={actions.documentAccessDenied.id}
     accessedAt={actions.documentAccessDenied.accessedAt}
+    {permissions}
+    {groups}
     onClose={() => (actions.documentAccessDenied = null)}
   />
 {/if}
@@ -74,6 +79,12 @@
     {canListGroups}
     checkGuard={actions.batchAccessRulesGuard}
     onApplied={actions.refreshAfterBatchAccessRules}
+    onRulesApplied={(targets) => fileUpdateTracker.addAccessRulesHistory(targets.map((target) => ({
+      id: `${target.objectType}:${target.objectId}`,
+      title: target.name,
+      path: target.path ?? target.name,
+      kind: 'permission_changed',
+    })))}
     onClose={actions.closeBatchAccessRules}
   />
 {/if}
