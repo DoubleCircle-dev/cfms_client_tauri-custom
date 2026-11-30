@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
 
   let { name, count, expanded, disabled = false, deleting = false, progress,
     onToggle, actions, status, metadata }: {
@@ -19,7 +19,7 @@
   <div class="group-heading">
     <FluentButton appearance="subtle" iconOnly class="group-disclosure" {disabled}
       onclick={onToggle} aria-expanded={expanded} aria-label={disclosureLabel} title={disclosureLabel}>
-      <span class="group-chevron" class:expanded><Icon name="expandMore" size="18px" /></span>
+      <span class="group-chevron" class:expanded><Icon name="chevronDown" size="18px" /></span>
     </FluentButton>
     <span class="group-folder" aria-hidden="true">
       {#if deleting}<ProgressRing size={20} strokeWidth={2.6} label={$t('tasks.batchDeleting')} />

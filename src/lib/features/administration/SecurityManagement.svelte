@@ -1,6 +1,6 @@
 <script lang="ts">
-  import MdOutlinedField from '$lib/shared/ui/MdOutlinedField.svelte';
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import MdOutlinedField from '#lib/shared/ui/MdOutlinedField.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import { _ as t } from 'svelte-i18n';
   import {
     createBannedSubnet,
@@ -13,16 +13,16 @@
     type AuthLockout,
     type AuthLockoutSelector,
     type BannedSubnet,
-  } from '$lib/api';
-  import { dialogStore } from '$lib/shared/ui/dialogs.svelte.ts';
-  import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
-  import { formatDate } from '$lib/shared/format/values';
-  import DialogActionButton from '$lib/shared/ui/DialogActionButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import MdSwitch from '$lib/shared/ui/MdSwitch.svelte';
-  import ModalFrame from '$lib/shared/ui/ModalFrame.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
+  } from '#lib/api.ts';
+  import { dialogStore } from '#lib/shared/ui/dialogs.svelte.ts';
+  import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
+  import { formatDate } from '#lib/shared/format/values.ts';
+  import DialogActionButton from '#lib/shared/ui/DialogActionButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import MdSwitch from '#lib/shared/ui/MdSwitch.svelte';
+  import ModalFrame from '#lib/shared/ui/ModalFrame.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
 
   let {
     canListSubnets,
@@ -293,22 +293,22 @@
   {#if activeView === 'overview'}
     <div class="security-entries" aria-label={$t('manage.security.title')}>
       <button data-fluent-owner="lib-components-security-management" class="security-entry" type="button" disabled={!canListSubnets} onclick={() => openView('subnets')}>
-        <span class="section-icon"><Icon name="security" size="22px" /></span>
+        <span class="section-icon"><Icon name="shieldLock" size="22px" /></span>
         <span class="entry-copy">
           <strong>{$t('manage.security.subnetRules')}</strong>
           <span>{$t('manage.security.subnetRulesDescription')}</span>
           {#if !canListSubnets}<small>{$t('manage.missingPermission', { values: { permission: 'list_banned_subnets' } })}</small>{/if}
         </span>
-        <Icon name="breadcrumbSep" size="20px" />
+        <Icon name="chevronRight" size="20px" />
       </button>
       <button data-fluent-owner="lib-components-security-management" class="security-entry" type="button" disabled={!canListLockouts} onclick={() => openView('lockouts')}>
-        <span class="section-icon"><Icon name="lock" size="22px" /></span>
+        <span class="section-icon"><Icon name="lockClosed" size="22px" /></span>
         <span class="entry-copy">
           <strong>{$t('manage.security.temporaryLockouts')}</strong>
           <span>{$t('manage.security.temporaryLockoutsDescription')}</span>
           {#if !canListLockouts}<small>{$t('manage.missingPermission', { values: { permission: 'list_auth_lockouts' } })}</small>{/if}
         </span>
-        <Icon name="breadcrumbSep" size="20px" />
+        <Icon name="chevronRight" size="20px" />
       </button>
     </div>
   {:else}
@@ -322,7 +322,7 @@
           class="back-button"
           iconOnly
         >
-          <Icon name="arrowBack" size="20px" />
+          <Icon name="arrowLeft" size="20px" />
         </FluentButton>
         <div class="section-heading">
           <div>
@@ -353,7 +353,7 @@
           <div class="record-list">
             {#each subnets as rule (rule.subnet)}
               <article class="security-record">
-                <span class="record-leading"><Icon name={rule.status === 'active' ? 'block' : 'schedule'} size="20px" /></span>
+                <span class="record-leading"><Icon name={rule.status === 'active' ? 'prohibited' : 'clock'} size="20px" /></span>
                 <div class="record-main">
                   <div class="record-title-row">
                     <strong>{rule.subnet}</strong>
@@ -398,7 +398,7 @@
         <div class="record-list">
           {#each lockouts as lockout (lockoutKey(lockout))}
             <article class="security-record">
-              <span class="record-leading record-leading--warning"><Icon name="lockPerson" size="20px" /></span>
+              <span class="record-leading record-leading--warning"><Icon name="personLock" size="20px" /></span>
               <div class="record-main">
                 <div class="record-title-row">
                   <strong>{lockoutIdentity(lockout)}</strong>
@@ -466,7 +466,7 @@
       </div>
 
       {#if editorError}
-        <div class="editor-error"><span class="cfms-icon-text__icon"><Icon name="errorFilled" size="17px" /></span><span>{editorError}</span></div>
+        <div class="editor-error"><span class="cfms-icon-text__icon"><Icon name="errorCircle" size="17px" /></span><span>{editorError}</span></div>
       {/if}
 
       <footer>
@@ -476,7 +476,7 @@
             <ProgressRing size={16} strokeWidth={2.4} label={$t('common.saving')} />
             {$t('common.saving')}
           {:else}
-            <Icon name="done" size="16px" />
+            <Icon name="checkmark" size="16px" />
             {$t('common.save')}
           {/if}
         </DialogActionButton>

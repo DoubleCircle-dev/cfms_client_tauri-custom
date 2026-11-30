@@ -1,16 +1,16 @@
 <script lang="ts">
-  import { transferFailureReason } from '$lib/features/transfers/transfer-failure-reason';
-  import TransferFailureHint from '$lib/features/transfers/TransferFailureHint.svelte';
+  import { transferFailureReason } from '#lib/features/transfers/transfer-failure-reason.ts';
+  import TransferFailureHint from '#lib/features/transfers/TransferFailureHint.svelte';
   import { _ as t } from 'svelte-i18n';
-  import type { UploadTaskDto, UploadTaskStatus } from '$lib/api';
-  import { uploadCapabilities, uploadStatusMessageKey } from '$lib/features/transfers/transfer-task-view';
-  import { shortIdentifier } from '$lib/shared/format/identifiers';
-  import { formatLocalDateTimeWithUtcOffset } from '$lib/shared/format/date-time';
-  import { flyScale } from '$lib/shared/motion/transitions';
-  import type { IconName } from '$lib/shared/ui/icons';
-  import DownloadProgress from '$lib/features/transfers/DownloadProgress.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import TaskActionButton from '$lib/features/transfers/TaskActionButton.svelte';
+  import type { UploadTaskDto, UploadTaskStatus } from '#lib/api.ts';
+  import { uploadCapabilities, uploadStatusMessageKey } from '#lib/features/transfers/transfer-task-view.ts';
+  import { shortIdentifier } from '#lib/shared/format/identifiers.ts';
+  import { formatLocalDateTimeWithUtcOffset } from '#lib/shared/format/date-time.ts';
+  import { flyScale } from '#lib/shared/motion/transitions.ts';
+  import type { IconName } from '#lib/shared/ui/icons.ts';
+  import DownloadProgress from '#lib/features/transfers/DownloadProgress.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import TaskActionButton from '#lib/features/transfers/TaskActionButton.svelte';
 
   interface Props {
     task: UploadTaskDto;
@@ -28,13 +28,13 @@
   const displayError = $derived(transferFailureReason(task, $t));
 
   function icon(status: UploadTaskStatus): IconName {
-    if (status === 'uploading') return 'upload';
+    if (status === 'uploading') return 'arrowUpload';
     if (status === 'paused') return 'pauseCircle';
-    if (status === 'interrupted') return 'restartAlt';
-    if (status === 'completed') return 'checkCircle';
-    if (status === 'failed') return 'errorFilled';
-    if (status === 'cancelled' || status === 'skipped') return 'cancel';
-    return 'schedule';
+    if (status === 'interrupted') return 'arrowCounterclockwise';
+    if (status === 'completed') return 'checkmarkCircle';
+    if (status === 'failed') return 'errorCircle';
+    if (status === 'cancelled' || status === 'skipped') return 'dismiss';
+    return 'clock';
   }
   function color(status: UploadTaskStatus) {
     if (status === 'failed' || status === 'interrupted') return 'text-md3-error';
@@ -70,11 +70,11 @@
     </div>
     <div class="task-actions">
       {#if capabilities.pause}<TaskActionButton icon="pause" label={$t('tasks.pause')} tone="warning" onclick={() => onPause(task.upload_id)} disabled={pending} />
-      {:else if capabilities.resume}<TaskActionButton icon="resume" label={$t('tasks.resume')} tone="primary" onclick={() => onResume(task.upload_id)} disabled={pending} />
-      {:else if capabilities.restart}<TaskActionButton icon="restartAlt" label={$t('tasks.restart')} tone="primary" onclick={() => onRestart(task.upload_id)} disabled={pending} />
+      {:else if capabilities.resume}<TaskActionButton icon="play" label={$t('tasks.resume')} tone="primary" onclick={() => onResume(task.upload_id)} disabled={pending} />
+      {:else if capabilities.restart}<TaskActionButton icon="arrowCounterclockwise" label={$t('tasks.restart')} tone="primary" onclick={() => onRestart(task.upload_id)} disabled={pending} />
       {:else if capabilities.reselect}<TaskActionButton icon="folderOpen" label={$t('tasks.reselectSource')} tone="primary" onclick={() => onReselect(task.upload_id)} disabled={pending} />
-      {:else if capabilities.cancel}<TaskActionButton icon="stopTransfer" label={$t('tasks.cancelTransfer')} tone="danger" onclick={() => onCancel(task.upload_id)} disabled={pending} />{/if}
-      <button class="row-disclosure" onclick={() => (expanded = !expanded)} aria-expanded={expanded} title={expanded ? $t('common.showLess') : $t('common.showMore')} aria-label={expanded ? $t('common.showLess') : $t('common.showMore')}><span class:row-chevron-expanded={expanded} class="row-chevron"><Icon name="expandMore" size="18px" /></span></button>
+      {:else if capabilities.cancel}<TaskActionButton icon="stop" label={$t('tasks.cancelTransfer')} tone="danger" onclick={() => onCancel(task.upload_id)} disabled={pending} />{/if}
+      <button class="row-disclosure" onclick={() => (expanded = !expanded)} aria-expanded={expanded} title={expanded ? $t('common.showLess') : $t('common.showMore')} aria-label={expanded ? $t('common.showLess') : $t('common.showMore')}><span class:row-chevron-expanded={expanded} class="row-chevron"><Icon name="chevronDown" size="18px" /></span></button>
     </div>
   </div>
   {#if expanded}
@@ -85,11 +85,11 @@
         <div><dt>{$t('tasks.retryCount')}</dt><dd>{task.retry_count} / {task.max_retries}</dd></div>
         <div><dt>{$t('tasks.sourceAvailable')}</dt><dd>{task.source_available ? $t('common.yes') : $t('common.no')}</dd></div>
       </dl>
-      {#if displayError}<p class="detail-error"><span class="cfms-icon-text__icon"><Icon name="errorFilled" size="16px" /></span><span class="error-text">{displayError}</span></p>{/if}
+      {#if displayError}<p class="detail-error"><span class="cfms-icon-text__icon"><Icon name="errorCircle" size="16px" /></span><span class="error-text">{displayError}</span></p>{/if}
       <div class="detail-actions">
         {#if capabilities.reselect}<TaskActionButton presentation="labelled" icon="folderOpen" label={$t('tasks.reselectSource')} tone="primary" onclick={() => onReselect(task.upload_id)} disabled={pending} />{/if}
-        {#if capabilities.cancel}<TaskActionButton presentation="labelled" icon="stopTransfer" label={$t('tasks.cancelTransfer')} tone="danger" onclick={() => onCancel(task.upload_id)} disabled={pending} />{/if}
-        {#if capabilities.removeRecord}<TaskActionButton presentation="labelled" icon="removeTransferRecord" label={$t('tasks.removeRecord')} onclick={() => onRemove(task.upload_id)} disabled={pending} />{/if}
+        {#if capabilities.cancel}<TaskActionButton presentation="labelled" icon="stop" label={$t('tasks.cancelTransfer')} tone="danger" onclick={() => onCancel(task.upload_id)} disabled={pending} />{/if}
+        {#if capabilities.removeRecord}<TaskActionButton presentation="labelled" icon="documentDismiss" label={$t('tasks.removeRecord')} onclick={() => onRemove(task.upload_id)} disabled={pending} />{/if}
       </div>
     </div>
   {/if}

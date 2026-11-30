@@ -1,13 +1,13 @@
-import '$lib/shared/i18n';
+import '#lib/shared/i18n.ts';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { locale } from 'svelte-i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ManagedUserInfo } from '$lib/api';
-import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-import AuditUserIdentity from '$lib/features/administration/AuditUserIdentity.svelte';
+import type { ManagedUserInfo } from '#lib/api.ts';
+import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+import AuditUserIdentity from '#lib/features/administration/AuditUserIdentity.svelte';
 
-vi.mock('$lib/shared/motion/transitions', () => ({ menuScale: () => ({ duration: 0 }) }));
+vi.mock('#lib/shared/motion/transitions.ts', () => ({ menuScale: () => ({ duration: 0 }) }));
 const user: ManagedUserInfo = {
   user_id: 'aabbccdd-0000-4000-8000-000000000002', username: 'alice', nickname: 'Alice',
   status: 'active', permissions: [], effective_permissions: [], effective_own_permissions: [],
@@ -228,7 +228,7 @@ describe('audit user preview', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Copy user ID' }));
     expect(error).toHaveBeenCalledWith('Failed to copy user ID.');
     expect(screen.getByRole('dialog')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Copy user ID' }).querySelector('[data-icon="contentCopy"]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy user ID' }).querySelector('[data-icon="copy"]')).toBeTruthy();
     await tick();
   });
 
@@ -238,15 +238,15 @@ describe('audit user preview', () => {
     const button = screen.getByRole('button', { name: 'Copy user ID' });
     await fireEvent.click(button);
     await vi.advanceTimersByTimeAsync(0);
-    expect(button.querySelector('[data-icon="check"]')).toBeTruthy();
+    expect(button.querySelector('[data-icon="checkmark"]')).toBeTruthy();
     expect(notificationStore.entries).toHaveLength(0);
 
     await vi.advanceTimersByTimeAsync(1000);
     await fireEvent.click(button);
     await vi.advanceTimersByTimeAsync(1000);
-    expect(button.querySelector('[data-icon="check"]')).toBeTruthy();
+    expect(button.querySelector('[data-icon="checkmark"]')).toBeTruthy();
     await vi.advanceTimersByTimeAsync(600);
-    expect(button.querySelector('[data-icon="contentCopy"]')).toBeTruthy();
+    expect(button.querySelector('[data-icon="copy"]')).toBeTruthy();
     expect(writeText).toHaveBeenCalledTimes(2);
     expect(notificationStore.entries).toHaveLength(0);
   });

@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 
-import '$lib/shared/i18n';
+import '#lib/shared/i18n.ts';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { locale } from 'svelte-i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { authStore } from "$lib/features/authentication/auth-state.svelte.ts";
-import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-import { serverStateStore } from "$lib/features/connection/connection-state.svelte.ts";
-import SchedulesPage from '$lib/app/schedules/SchedulesPage.svelte';
+import { authStore } from "#lib/features/authentication/auth-state.svelte.ts";
+import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+import { serverStateStore } from "#lib/features/connection/connection-state.svelte.ts";
+import SchedulesPage from '#lib/app/schedules/SchedulesPage.svelte';
 
 const mocks = vi.hoisted(() => ({
   listSchedules: vi.fn(),
@@ -18,8 +18,8 @@ const mocks = vi.hoisted(() => ({
   deleteSchedule: vi.fn(),
 }));
 
-vi.mock('$lib/api', async (importOriginal) => ({
-  ...await importOriginal<typeof import('$lib/api')>(),
+vi.mock('#lib/api.ts', async (importOriginal) => ({
+  ...await importOriginal<typeof import('#lib/api.ts')>(),
   ...mocks,
 }));
 
@@ -265,7 +265,7 @@ describe('schedules page', () => {
     expect(screen.getByText('No matching schedules')).toBeTruthy();
     const clear = screen.getByRole('button', { name: 'Clear' });
     expect(clear.hasAttribute('icon-only')).toBe(true);
-    expect(clear.querySelector('[data-icon="close"]')).toBeTruthy();
+    expect(clear.querySelector('[data-icon="dismiss"]')).toBeTruthy();
     await fireEvent.click(clear);
     expect(input.value).toBe('');
     expect(screen.getByText('reports.weekly')).toBeTruthy();

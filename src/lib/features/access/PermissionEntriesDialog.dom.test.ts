@@ -3,14 +3,14 @@ import { stubInstantAnimations } from '../../../test/dom-fixtures';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { parseLocalDateTimeInput } from '$lib/features/access/permission-entries';
-import PermissionEntriesDialog from '$lib/features/access/PermissionEntriesDialog.svelte';
+import { parseLocalDateTimeInput } from '#lib/features/access/permission-entries.ts';
+import PermissionEntriesDialog from '#lib/features/access/PermissionEntriesDialog.svelte';
 
 const { confirmMock } = vi.hoisted(() => ({
   confirmMock: vi.fn().mockResolvedValue(true),
 }));
 
-vi.mock('$lib/shared/ui/dialogs.svelte.ts', () => ({
+vi.mock('#lib/shared/ui/dialogs.svelte.ts', () => ({
   dialogStore: { confirm: confirmMock },
 }));
 
@@ -23,7 +23,7 @@ vi.mock('svelte-i18n', () => ({
   },
 }));
 
-vi.mock('$lib/shared/motion/transitions', () => ({
+vi.mock('#lib/shared/motion/transitions.ts', () => ({
   flyScale: () => ({ duration: 0 }),
 }));
 
@@ -46,12 +46,12 @@ describe('PermissionEntriesDialog', () => {
       },
     });
 
-    expect(container.querySelector('.change-summary [data-icon="checkCircle"]')).toBeTruthy();
+    expect(container.querySelector('.change-summary [data-icon="checkmarkCircle"]')).toBeTruthy();
     await fireEvent.click(screen.getAllByRole('button', { name: 'manage.addPermissionEntry' })[0]);
-    expect(container.querySelector('[data-icon="approvalDelegation"]')).toBeTruthy();
-    expect(container.querySelector('[data-icon="today"]')).toBeTruthy();
-    expect(container.querySelector('[data-icon="eventUpcoming"]')).toBeTruthy();
-    expect(container.querySelector('[data-icon="allInclusive"]')).toBeTruthy();
+    expect(container.querySelector('[data-icon="personArrowRight"]')).toBeTruthy();
+    expect(container.querySelector('[data-icon="calendarToday"]')).toBeTruthy();
+    expect(container.querySelector('[data-icon="calendarClock"]')).toBeTruthy();
+    expect(container.querySelector('[data-icon="arrowRepeatAll"]')).toBeTruthy();
     await fireEvent.input(screen.getByLabelText('manage.permissionName'), {
       target: { value: 'list_users' },
     });
@@ -100,7 +100,7 @@ describe('PermissionEntriesDialog', () => {
       target: { value: 'search_archive' },
     });
     expect(screen.getByRole('button', { name: 'manage.undoPermissionEntryChanges' })).toBeTruthy();
-    expect(document.querySelector('[data-icon="undo"]')).toBeTruthy();
+    expect(document.querySelector('[data-icon="arrowUndo"]')).toBeTruthy();
     const modifiedRow = screen.getByText('search_archive', { selector: 'strong' }).closest('li')!;
     expect(within(modifiedRow.querySelector('.entry-actions')!).getAllByRole('button')
       .map((button) => button.getAttribute('aria-label')))

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { _ as t } from 'svelte-i18n';
-  import { authStore } from "$lib/features/authentication/auth-state.svelte.ts";
-import { serverStateStore } from "$lib/features/connection/connection-state.svelte.ts";
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ServerDiagnosticsPanel from '$lib/features/diagnostics/ServerDiagnosticsPanel.svelte';
+  import { authStore } from "#lib/features/authentication/auth-state.svelte.ts";
+import { serverStateStore } from "#lib/features/connection/connection-state.svelte.ts";
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ServerDiagnosticsPanel from '#lib/features/diagnostics/ServerDiagnosticsPanel.svelte';
 
   const canViewDiagnostics = $derived(
     serverStateStore.connected
@@ -22,7 +22,7 @@ import { serverStateStore } from "$lib/features/connection/connection-state.svel
     <ServerDiagnosticsPanel />
   {:else}
     <section class="unavailable-state" aria-labelledby="diagnostics-unavailable-title">
-      <span class="cfms-icon-text__icon" style="--cfms-icon-line-height: calc(14px * 1.25)"><Icon name="lock" size="22px" /></span>
+      <span class="cfms-icon-text__icon" style="--cfms-icon-line-height: calc(14px * 1.25)"><Icon name="lockClosed" size="22px" /></span>
       <div>
         <h2 id="diagnostics-unavailable-title">{$t('diagnostics.unavailableTitle')}</h2>
         <p>{$t('diagnostics.unavailableDescription')}</p>

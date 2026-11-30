@@ -10,28 +10,35 @@
     loadUserPreference,
     type SearchDirectoryEntry,
     type SearchDocumentEntry,
-  } from '$lib/api';
-  import { isAccessDeniedError, serverErrorStatus } from '$lib/api/server-errors';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import HomeRecordPanel from '$lib/features/files/HomeRecordPanel.svelte';
-  import FileCheckHistoryPanel from '$lib/features/files/FileCheckHistoryPanel.svelte';
-  import SearchPreviewList from '$lib/features/files/SearchPreviewList.svelte';
-  import ServerSearchView from '$lib/features/files/ServerSearchView.svelte';
+  } from '#lib/api.ts';
+  import { fromStore } from 'svelte/store';
+  import { isAccessDeniedError, serverErrorStatus } from '#lib/api/server-errors.ts';
+  import ContextMenu from '#lib/shared/ui/ContextMenu.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import FileObjectDialogs from '#lib/features/files/FileObjectDialogs.svelte';
+  import HomeRecordPanel from '#lib/features/files/HomeRecordPanel.svelte';
+  import SearchPreviewList from '#lib/features/files/SearchPreviewList.svelte';
+  import ServerSearchView from '#lib/features/files/ServerSearchView.svelte';
+  import {
+    createFileObjectActions,
+    createSearchContextMenu,
+  } from '#lib/features/files/file-object-actions.svelte.ts';
   import {
     toSearchResultRows,
     type SearchResultRow,
-  } from '$lib/features/files/search-grouping';
+  } from '#lib/features/files/search-grouping.ts';
   import {
     createSearchPreviewController,
-  } from '$lib/features/files/search-preview-controller.svelte.ts';
+  } from '#lib/features/files/search-preview-controller.svelte.ts';
   import {
     createServerSearchController,
-  } from '$lib/features/files/server-search-controller.svelte.ts';
-  import { normalizeDirectoryId, ROOT_DIRECTORY_ID } from '$lib/features/files/file-browser';
+  } from '#lib/features/files/server-search-controller.svelte.ts';
+  import { normalizeDirectoryId, ROOT_DIRECTORY_ID } from '#lib/features/files/file-browser.ts';
   import {
     clearFavoriteRecords,
     clearRecentVisits,
     directoryToRecord,
+    favoriteRecordsFromPreference,
     loadFavoriteRecords,
     loadRecentVisits,
     rememberVisit,
@@ -41,16 +48,17 @@
     type FilePreferenceScope,
     type FileRecord,
     type RecentFileRecord,
-  } from '$lib/features/files/file-preferences';
-  import { canSearchFiles } from '$lib/features/files/search-permissions';
-  import { authStore } from '$lib/features/authentication/auth-state.svelte.ts';
-  import { eventLog } from '$lib/features/diagnostics/event-log.svelte.ts';
-  import { fileShortcutValidationStore } from '$lib/features/files/shortcut-state.svelte.ts';
-  import { notificationStore } from '$lib/shared/notifications/notifications.svelte.ts';
-  import { serverStateStore } from '$lib/features/connection/connection-state.svelte.ts';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
-  import { isReducedMotionEnabled } from '$lib/shared/appearance';
-  import { shortIdentifier } from '$lib/shared/format/identifiers';
+  } from '#lib/features/files/file-preferences.ts';
+  import { canSearchFiles } from '#lib/features/files/search-permissions.ts';
+  import { authStore } from '#lib/features/authentication/auth-state.svelte.ts';
+  import { eventLog } from '#lib/features/diagnostics/event-log.svelte.ts';
+  import { fileShortcutValidationStore } from '#lib/features/files/shortcut-state.svelte.ts';
+  import { notificationStore } from '#lib/shared/notifications/notifications.svelte.ts';
+  import { serverStateStore } from '#lib/features/connection/connection-state.svelte.ts';
+  import { startDirectoryDownload } from '#lib/features/transfers/directory-download-controller.ts';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
+  import { isReducedMotionEnabled } from '#lib/shared/appearance.ts';
+  import { shortIdentifier } from '#lib/shared/format/identifiers.ts';
 
   let recent = $state<RecentFileRecord[]>([]);
   let favorites = $state<FileRecord[]>([]);
@@ -77,6 +85,8 @@
   let searchPreviewActiveIndex = $state(-1);
   let panelsCollapseTimer: ReturnType<typeof setTimeout> | null = null;
   let wasPreviewActive = false;
+
+  const translator = fromStore(t);
 
   const serverTitle = $derived(serverStateStore.serverName?.trim() || 'CFMS Server');
   const hasSearchPermission = $derived(canSearchFiles(authStore.permissions));
@@ -110,6 +120,38 @@
       searchDeniedByServer = true;
       notificationStore.warning($t('files.searchPermissionRequired'), 5000);
     },
+  });
+
+  const fileActions = createFileObjectActions({
+    translate: (key, values) => translator.current(key, values),
+    getScope: currentFilePreferenceScope,
+    getSessionContext: () => ({
+      server: serverStateStore.remoteAddress,
+      userId: authStore.userId,
+      loggedIn: authStore.isLoggedIn,
+      connected: serverStateStore.connected,
+      lockdown: serverStateStore.lockdown,
+      permissions: authStore.permissions,
+    }),
+    downloadDirectoryItems: startDirectoryDownload,
+    onStatus: (message) => { notificationStore.success(message); },
+    onError: (message) => { notificationStore.error(message); },
+    onRefresh: async () => searchView.refresh(),
+    onUserPreferenceChange: (preference) => {
+      if (preference) {
+        favorites = favoriteRecordsFromPreference(preference);
+      }
+    },
+    onVisitRecorded: (visits) => {
+      recent = visits;
+    },
+  });
+
+  const searchContextMenu = createSearchContextMenu(fileActions, {
+    onOpenDirectory: navigateToSearchDirectory,
+    onOpenDocumentParent: (doc, parentId) =>
+      navigateToSearchDocument({ id: doc.id, parent_id: parentId, title: doc.title }),
+    getParentDirectoryResolutions: () => searchView.parentDirectoryResolutions,
   });
 
   const searchPreviewRows = $derived.by<SearchResultRow[]>(() =>
@@ -237,13 +279,16 @@
   });
 
   onMount(async () => {
+    fileActions.startUploadProgressListener();
     const scope = currentFilePreferenceScope();
     try {
       const preferences = await loadUserPreference();
+      fileActions.setUserPreference(preferences);
       recordRecentVisits = shouldRecordRecentVisits(preferences);
       recent = await loadRecentVisits(scope);
       favorites = await loadFavoriteRecords(scope);
     } catch {
+      fileActions.setUserPreference(null);
       recent = [];
       favorites = [];
       recordRecentVisits = true;
@@ -260,6 +305,7 @@
     }
     searchPreviewController.dispose();
     searchView.cancel();
+    fileActions.dispose();
   });
 
   function toggleMode() {
@@ -390,6 +436,7 @@
   }
 
   function closeSearchView(restoreFocus = true) {
+    searchContextMenu.hide();
     searchView.closeSearch();
     if (restoreFocus) {
       void tick().then(() => boxInput?.focus({ preventScroll: true }));
@@ -520,7 +567,8 @@
   }
 
   async function removeFavorite(record: FileRecord) {
-    await setFavoriteRecord(currentFilePreferenceScope(), record, false);
+    const next = await setFavoriteRecord(currentFilePreferenceScope(), record, false);
+    fileActions.setUserPreference(next);
     favorites = favorites.filter((item) => item.type !== record.type || item.id !== record.id);
   }
 
@@ -529,7 +577,8 @@
   }
 
   async function clearFavorites() {
-    await clearFavoriteRecords(currentFilePreferenceScope());
+    const next = await clearFavoriteRecords(currentFilePreferenceScope());
+    fileActions.setUserPreference(next);
     favorites = [];
   }
 
@@ -578,6 +627,8 @@
     onSelectParentDirectory={navigateToSearchParentDirectory}
     onSelectDirectory={navigateToSearchDirectory}
     onSelectDocument={navigateToSearchDocument}
+    onDirectoryContextMenu={searchContextMenu.showDirectory}
+    onDocumentContextMenu={searchContextMenu.showDocument}
     onObserveParentDirectory={searchView.observeParentDirectory}
     onParentDirectoryRevealed={searchView.markParentDirectoryRevealed}
   />
@@ -639,7 +690,7 @@
                 title={activeMode === 'search' ? $t('files.serverSearch') : $t('home.submitJump')}
                 disabled={jumping}
               >
-                <Icon name="arrowForward" size="18px" />
+                <Icon name="arrowRight" size="18px" />
               </button>
             {/if}
           </form>
@@ -717,6 +768,22 @@
   <FileCheckHistoryPanel accountName={authStore.username ?? ''} />
 </div>
 {/if}
+
+<ContextMenu
+  open={searchContextMenu.open}
+  x={searchContextMenu.x}
+  y={searchContextMenu.y}
+  items={searchContextMenu.items}
+  userPermissions={authStore.permissions}
+  sourceElement={searchContextMenu.sourceElement}
+  onClose={searchContextMenu.hide}
+/>
+
+<FileObjectDialogs
+  actions={fileActions}
+  canListUsers={authStore.permissions.includes('list_users')}
+  canListGroups={authStore.permissions.includes('list_groups')}
+/>
 
 <style>
   .home-overview {

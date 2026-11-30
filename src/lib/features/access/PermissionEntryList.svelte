@@ -1,16 +1,16 @@
 <script lang="ts">
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import { tick } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import type { PermissionEntry } from '$lib/api';
+  import type { PermissionEntry } from '#lib/api.ts';
   import {
     permissionEntryMatchesFilter,
     type PermissionEntryChangeKind,
     type PermissionEntryFilter,
     type PermissionEntryState,
-  } from '$lib/features/access/permission-entries';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import { formatUnixTimestamp } from '$lib/shared/format/date-time';
+  } from '#lib/features/access/permission-entries.ts';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import { formatUnixTimestamp } from '#lib/shared/format/date-time.ts';
 
   interface EntryListRow {
     key: string;
@@ -160,7 +160,7 @@
           class="cfms-control-action"
           iconOnly
         >
-          <Icon name="close" size="16px" />
+          <Icon name="dismiss" size="16px" />
         </FluentButton>
       </span>
     {/if}
@@ -185,7 +185,7 @@
   <div class="entry-list-scroll modal-flex-region">
     {#if visibleRows.length === 0}
       <div class="entry-empty">
-        <Icon name={query ? 'search' : 'rule'} size="26px" />
+        <Icon name={query ? 'search' : 'documentBulletList'} size="26px" />
         <p>{query
           ? $t('manage.noPermissionEntryMatches')
           : filter === 'all'
@@ -239,7 +239,7 @@
                 {/if}
                 {#if !row.valid && row.change !== 'deleted'}
                   <span class="invalid-label">
-                    <Icon name="errorFilled" size="13px" />
+                    <Icon name="errorCircle" size="13px" />
                     {$t('manage.permissionNeedsAttention')}
                   </span>
                 {/if}
@@ -262,7 +262,7 @@
                   class="undo-action"
                   iconOnly
                 >
-                  <Icon name="undo" size="18px" />
+                  <Icon name="arrowUndo" size="18px" />
                 </FluentButton>
               {/if}
               {#if row.change !== 'deleted'}

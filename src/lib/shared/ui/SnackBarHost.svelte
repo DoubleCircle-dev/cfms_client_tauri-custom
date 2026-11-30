@@ -1,14 +1,14 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
-  import { portal } from '$lib/shared/actions/portal';
-  import { snackbarMotion, snackbarReflow } from '$lib/shared/motion/transitions';
-  import { chromeStore } from "$lib/shared/ui/chrome-state.svelte.ts";
-import { floatingProgressStore, type FloatingProgressEntry } from "$lib/shared/notifications/progress.svelte.ts";
-import { notificationStore, type NotificationEntry } from "$lib/shared/notifications/notifications.svelte.ts";
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
+  import { portal } from '#lib/shared/actions/portal.ts';
+  import { snackbarMotion, snackbarReflow } from '#lib/shared/motion/transitions.ts';
+  import { chromeStore } from "#lib/shared/ui/chrome-state.svelte.ts";
+import { floatingProgressStore, type FloatingProgressEntry } from "#lib/shared/notifications/progress.svelte.ts";
+import { notificationStore, type NotificationEntry } from "#lib/shared/notifications/notifications.svelte.ts";
 
   interface TimerState {
     entry: NotificationEntry;
@@ -143,9 +143,9 @@ import { notificationStore, type NotificationEntry } from "$lib/shared/notificat
   }
 
   function iconFor(type: NotificationEntry['type']) {
-    if (type === 'success') return 'checkCircle';
-    if (type === 'error') return 'errorFilled';
-    if (type === 'warning') return 'warningAmber';
+    if (type === 'success') return 'checkmarkCircle';
+    if (type === 'error') return 'errorCircle';
+    if (type === 'warning') return 'warning';
     return 'info';
   }
 
@@ -231,12 +231,12 @@ import { notificationStore, type NotificationEntry } from "$lib/shared/notificat
                 aria-controls={expandedIds.has(entry.id) ? `snackbar-details-${entry.id}` : undefined}
                 onclick={() => toggleExpanded(entry.id)}>
                 {entry.items.length}
-                <Icon name={expandedIds.has(entry.id) ? 'expandLess' : 'expandMore'} size={16} />
+                <Icon name={expandedIds.has(entry.id) ? 'chevronUp' : 'chevronDown'} size={16} />
               </FluentButton>
             {/if}
             <FluentButton data-fluent-owner="lib-components-snack-bar-host" appearance="subtle" iconOnly
               aria-label={$t('common.close')} onclick={() => remove(entry.id)}>
-              <Icon name="close" size={20} />
+              <Icon name="dismiss" size={20} />
             </FluentButton>
           </div>
         </div>

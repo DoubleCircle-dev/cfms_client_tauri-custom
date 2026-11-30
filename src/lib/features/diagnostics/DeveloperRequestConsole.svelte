@@ -1,12 +1,12 @@
 <script lang="ts">
-  import MdOutlinedField from '$lib/shared/ui/MdOutlinedField.svelte';
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import MdOutlinedField from '#lib/shared/ui/MdOutlinedField.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import { _ as t } from 'svelte-i18n';
-  import { sendDeveloperRequest, type JsonValue, type ServerResponse } from '$lib/api';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ModalFrame from '$lib/shared/ui/ModalFrame.svelte';
-  import { copyText } from '$lib/shared/platform/clipboard';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
+  import { sendDeveloperRequest, type JsonValue, type ServerResponse } from '#lib/api.ts';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ModalFrame from '#lib/shared/ui/ModalFrame.svelte';
+  import { copyText } from '#lib/shared/platform/clipboard.ts';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
 
   const HISTORY_LIMIT = 30;
 
@@ -263,7 +263,7 @@
               class="icon-action"
               iconOnly
             >
-              <Icon name="deleteSweep" size="18px" />
+              <Icon name="delete" size="18px" />
             </FluentButton>
           </div>
 
@@ -358,7 +358,7 @@
                 appearance="subtle"
                 class="send-action"
               >
-                <Icon name={busy ? 'refresh' : 'resume'} size="18px" />
+                <Icon name={busy ? 'arrowClockwise' : 'play'} size="18px" />
                 {busy ? $t('developerConsole.sending') : $t('developerConsole.send')}
               </FluentButton>
             </div>
@@ -383,7 +383,7 @@
                   appearance="subtle"
                   class="text-action"
                 >
-                  <Icon name={copyState === 'copied' ? 'done' : 'filePresent'} size="16px" />
+                  <Icon name={copyState === 'copied' ? 'checkmark' : 'document'} size="16px" />
                   {copyState === 'copied' ? $t('developerConsole.copied') : $t('developerConsole.copyResult')}
                 </FluentButton>
               </div>
@@ -399,7 +399,7 @@
             {:else if selectedEntry.status === 'pending'}
               <div class="result-content">
                 <div class="result-empty result-pending">
-                  <Icon name="refresh" size="28px" />
+                  <Icon name="arrowClockwise" size="28px" />
                   <p>{$t('developerConsole.waitingResponse')}</p>
                 </div>
               </div>

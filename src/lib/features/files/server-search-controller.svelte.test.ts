@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SearchFilesResponse } from '$lib/api';
+import type { SearchFilesResponse } from '#lib/api.ts';
 
 const mocks = vi.hoisted(() => ({
   searchFiles: vi.fn(),
   getDirectoryInfo: vi.fn(),
 }));
 
-vi.mock('$lib/api', async (original) => ({
-  ...(await original<typeof import('$lib/api')>()),
+vi.mock('#lib/api.ts', async (original) => ({
+  ...(await original<typeof import('#lib/api.ts')>()),
   searchFiles: mocks.searchFiles,
   getDirectoryInfo: mocks.getDirectoryInfo,
 }));
@@ -198,6 +198,149 @@ describe('server-search-controller', () => {
       release();
       controller.closeSearch();
       expect(controller.parentDirectoryResolutions).toEqual({});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('applies Protocol 32 parent_effective_masks from search results without redundant metadata fetches', async () => {
+    vi.useFakeTimers();
+    try {
+      const { EFFECTIVE_OP } = await import('#lib/features/access/effective-permissions.ts');
+      mocks.searchFiles.mockResolvedValue({
+        items: [
+          { type: 'document', id: 'doc-1', title: 'HiddenMeta', parent_id: 'dir-no-meta' },
+          { type: 'document', id: 'doc-2', title: 'Locked', parent_id: 'dir-locked' },
+          { type: 'document', id: 'doc-3', title: 'MetaOnly', parent_id: 'dir-meta-only' },
+          { type: 'document', id: 'doc-4', title: 'RootFile', parent_id: '/' },
+        ],
+        parent_effective_masks: {
+          'dir-no-meta': EFFECTIVE_OP.TRAVERSE | EFFECTIVE_OP.LIST_DIRECTORY,
+          'dir-locked': EFFECTIVE_OP.TRAVERSE,
+          'dir-meta-only': EFFECTIVE_OP.TRAVERSE | EFFECTIVE_OP.READ_METADATA,
+          '/': EFFECTIVE_OP.TRAVERSE,
+        },
+        total_count: 4,
+        page_size: 128,
+        next_cursor: null,
+        has_more: false,
+      });
+      mocks.getDirectoryInfo.mockResolvedValue({
+        directory_id: 'dir-meta-only',
+        name: 'Metadata Only',
+        effective_mask: EFFECTIVE_OP.TRAVERSE | EFFECTIVE_OP.READ_METADATA,
+      });
+
+      const controller = createServerSearchController({ canSearch: () => true });
+      controller.openSearch({ query: 'test', runImmediately: true });
+      await vi.waitFor(() => expect(controller.results?.total_count).toBe(4));
+
+      // Inaccessible parents are marked immediately from parent_effective_masks
+      expect(controller.parentDirectoryResolutions['dir-no-meta']).toBeUndefined();
+      expect(controller.parentDirectoryResolutions['dir-locked']).toEqual({ status: 'inaccessible' });
+      expect(controller.parentDirectoryResolutions['dir-meta-only']).toEqual({ status: 'inaccessible' });
+      expect(controller.parentDirectoryResolutions['/']).toEqual({ status: 'inaccessible' });
+
+      const r1 = controller.observeParentDirectory('dir-no-meta');
+      const r2 = controller.observeParentDirectory('dir-locked');
+      const r3 = controller.observeParentDirectory('dir-meta-only');
+      await vi.advanceTimersByTimeAsync(250);
+      await vi.waitFor(() =>
+        expect(controller.parentDirectoryResolutions['dir-meta-only']).toEqual({
+          status: 'inaccessible',
+          name: 'Metadata Only',
+        }),
+      );
+
+      // Neither list-only nor completely inaccessible parent triggered getDirectoryInfo
+      expect(mocks.getDirectoryInfo).toHaveBeenCalledTimes(1);
+      expect(mocks.getDirectoryInfo).toHaveBeenCalledWith('dir-meta-only');
+      expect(controller.parentDirectoryResolutions['dir-no-meta']).toBeUndefined();
+
+      // Preserved across filter changes (no re-fetch)
+      r1();
+      r2();
+      r3();
+      controller.setFilter('documents');
+      await vi.waitFor(() => expect(mocks.searchFiles).toHaveBeenCalledTimes(2));
+      const releaseAfterFilter = controller.observeParentDirectory('dir-no-meta');
+      await vi.advanceTimersByTimeAsync(250);
+      expect(mocks.getDirectoryInfo).toHaveBeenCalledTimes(1);
+
+      // Reset when search closes
+      releaseAfterFilter();
+      controller.closeSearch();
+      expect(controller.parentDirectoryResolutions).toEqual({});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refreshes active search results in-place without clearing existing results or resolved parent names', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.searchFiles
+        .mockResolvedValueOnce({
+          items: [
+            { type: 'document', id: 'doc-1', name: 'Alpha.txt', parent_id: 'dir-spec', effective_mask: 15 },
+          ],
+          total_count: 1,
+          page_size: 128,
+          next_cursor: null,
+          has_more: false,
+        });
+      mocks.getDirectoryInfo.mockResolvedValue({
+        directory_id: 'dir-spec',
+        name: 'Specifications',
+      });
+
+      const controller = createServerSearchController({ canSearch: () => true });
+      controller.openSearch({ query: 'Alpha', runImmediately: true });
+      await vi.waitFor(() => expect(controller.results?.total_count).toBe(1));
+
+      const release = controller.observeParentDirectory('dir-spec');
+      await vi.advanceTimersByTimeAsync(250);
+      await vi.waitFor(() =>
+        expect(controller.parentDirectoryResolutions['dir-spec']).toEqual({
+          status: 'resolved',
+          name: 'Specifications',
+          revealed: false,
+        }),
+      );
+
+      const pendingRefresh = deferred<SearchFilesResponse>();
+      mocks.searchFiles.mockReturnValueOnce(pendingRefresh.promise);
+
+      const refreshPromise = controller.refresh();
+      expect(controller.loading).toBe(true);
+      // Existing results and resolved parent names stay visible while refreshing
+      expect(controller.results?.items.map((item) => item.id)).toEqual(['doc-1']);
+      expect(controller.parentDirectoryResolutions['dir-spec']).toEqual({
+        status: 'resolved',
+        name: 'Specifications',
+        revealed: false,
+      });
+
+      pendingRefresh.resolve({
+        items: [
+          { type: 'document', id: 'doc-1', name: 'Alpha-renamed.txt', parent_id: 'dir-spec', effective_mask: 31 },
+        ],
+        total_count: 1,
+        page_size: 128,
+        next_cursor: null,
+        has_more: false,
+      });
+      await expect(refreshPromise).resolves.toBe(true);
+      expect(controller.loading).toBe(false);
+      expect(controller.results?.items[0]).toMatchObject({
+        id: 'doc-1',
+        name: 'Alpha-renamed.txt',
+        effective_mask: 31,
+      });
+
+      release();
+      controller.closeSearch();
+      await expect(controller.refresh()).resolves.toBe(false);
     } finally {
       vi.useRealTimers();
     }

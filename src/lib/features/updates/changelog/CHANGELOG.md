@@ -4,18 +4,35 @@ This file is the product changelog shown inside the app. Keep entries newest fir
 
 ---
 
-## v0.62.0-custom-0.1
-**Released on:** 2026-11-30
+## v0.63.0
+**Released on:** 2026-11-29
 
-**Title:** Upstream 0.62.0 with Custom features
-<!-- channel: alpha -->
+**Title:** Protocol Version 32 Pre-support
 
 ### Added
-- Merge upstream 0.62.0, including search previews, grouped results, and parent directory navigation.
-- Retain Custom extensions, file update checks, file synchronization, and chat.
+- Enhance server certificate display and tooltip in account menu
+- Add ServerCertificateDialog component with tests
+- Implement file picker for client certificate and key selection in connection settings
+- Add file object actions and context menu for document and directory management
+- Implement CopyButton component with clipboard feedback and error handling
+- Add RemoveManagedKeysDialog component and related functionality
+- Adjust icons used in various UIs, e.g. Lockdown and FileWorkspace UI
+- Enhance lockdown page functionality and user experience
+- Implement parent effective masks handling in search functionality and update related components
+- Enhance access control and permissions handling
+- Add Prettier configuration and plugins; update project files for formatting
 
 ### Improved
-- Integrate Custom features with the updated search, transfers, and account preferences.
+- Update README with latest interface screenshots
+- Simplify user ID matching logic in record_matches_current_user function
+- Update link styles and improve radio group component
+- Enhance settings pages with improved layout and accessibility
+- Update icon names and improve context menu interactions
+- Refactor import paths to use hash-based aliases and remove obsolete Svelte config
+
+### Fixed
+- Rewrite the static asset generation script to recover missing font data (e.g. wdth, fvar, gvar, etc.)
+- Use `directory.list` instead of `directory.info.get` to avoid incorrectly determining an accessible path to be inaccessible
 
 ---
 

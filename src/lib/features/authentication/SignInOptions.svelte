@@ -1,6 +1,6 @@
 <script lang="ts">
   import { _ as t } from 'svelte-i18n';
-  import IconButton from '$lib/shared/ui/IconButton.svelte';
+  import IconButton from '#lib/shared/ui/IconButton.svelte';
   let { value, disabled = false, onchange }: { value: 'password' | 'publickey'; disabled?: boolean; onchange: (value: 'password' | 'publickey') => void } = $props();
   const optionsId = $props.id();
   let expanded = $state(false);
@@ -19,7 +19,7 @@
   </button>
   <div id={optionsId} class="options-row" hidden={!expanded} role="group" aria-label={$t('publicKey.signInOptions')}>
     <IconButton icon="password" label={$t('publicKey.passwordOption')} active={value === 'password'} {disabled} size={18} class="sign-in-method" onclick={() => onchange('password')} />
-    <IconButton icon="passkey" label={$t('publicKey.keyOption')} active={value === 'publickey'} {disabled} size={18} class="sign-in-method" onclick={() => onchange('publickey')} />
+    <IconButton icon="key" label={$t('publicKey.keyOption')} active={value === 'publickey'} {disabled} size={18} class="sign-in-method" onclick={() => onchange('publickey')} />
   </div>
 </div>
 

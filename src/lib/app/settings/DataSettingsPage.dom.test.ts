@@ -2,15 +2,15 @@
 
 import { cleanup, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import LocalDataSettingsPage from '$lib/app/settings/DataSettingsPage.svelte';
+import LocalDataSettingsPage from '#lib/app/settings/DataSettingsPage.svelte';
 
 vi.mock('$app/state', () => ({
   page: { url: new URL('https://example.test/home/settings/data') },
 }));
 
-vi.mock('$lib/app/navigation', () => ({ navigateUp: vi.fn() }));
+vi.mock('#lib/app/navigation.ts', () => ({ navigateUp: vi.fn() }));
 
-vi.mock('$lib/shared/motion/transitions', () => ({
+vi.mock('#lib/shared/motion/transitions.ts', () => ({
   flyScale: () => ({ duration: 0 }),
 }));
 
@@ -33,7 +33,7 @@ describe('local data settings page', () => {
       level: 1,
       name: 'settings.localData.title',
     });
-    expect(pageHeading.parentElement?.parentElement?.querySelector('[data-icon="backup"]')).toBeTruthy();
+    expect(pageHeading.parentElement?.parentElement?.querySelector('[data-icon="bookDatabase"]')).toBeTruthy();
 
     const cardHeading = screen.getByRole('heading', {
       level: 2,
@@ -44,6 +44,11 @@ describe('local data settings page', () => {
     const resetButton = screen.getByRole('button', {
       name: 'settings.localData.openAction',
     });
-    expect(resetButton.querySelector('[data-icon="restartAlt"]')).toBeTruthy();
+    expect(resetButton.querySelector('[data-icon="arrowCounterclockwise"]')).toBeTruthy();
+
+    const managedKeysLink = screen.getByRole('link', {
+      name: /settings\.localData\.managedKeysLink/,
+    });
+    expect(managedKeysLink.getAttribute('href')).toBe('/home/settings/managed-keys');
   });
 });

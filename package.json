@@ -1,6 +1,6 @@
 {
   "name": "cfms-client-tauri",
-  "version": "0.62.0-custom-0.1",
+  "version": "0.63.0-custom-0.1",
   "packageManager": "pnpm@12.19.0",
   "description": "",
   "type": "module",
@@ -19,17 +19,18 @@
     "test:unit": "vitest run --project=unit",
     "test:ui": "vitest run --project=ui",
     "test:shuffle": "vitest run --sequence.shuffle --sequence.seed=42",
-    "test:scripts": "node --test scripts/check-architecture.test.mjs scripts/check-focus-ring-contract.test.mjs scripts/check-unused-i18n.test.mjs scripts/release-notes.test.mjs",
+    "test:scripts": "node --test scripts/check-architecture.test.mjs scripts/check-focus-ring-contract.test.mjs scripts/check-unused-i18n.test.mjs scripts/release-notes.test.mjs scripts/check-unused-icons.test.mjs scripts/generate-fluent-icons.test.mjs",
     "test:python": "python -B -m unittest discover -s scripts/tests -p test_*.py",
     "test:stability": "node scripts/check-test-stability.mjs",
     "tauri": "tauri",
-    "assets:fonts": "node scripts/embed-font-assets.mjs",
+    "assets:fonts": "node --use-env-proxy scripts/embed-font-assets.mjs",
     "app:version": "node scripts/client-version.mjs",
     "app:version:show": "node scripts/client-version.mjs show",
     "app:version:check": "node scripts/client-version.mjs check",
     "test:client-version": "node --test scripts/client-version.test.mjs",
     "i18n:unused": "node scripts/check-unused-i18n.mjs",
     "test:i18n-unused": "node --test scripts/check-unused-i18n.test.mjs",
+    "icons:unused": "node scripts/check-unused-icons.mjs",
     "check:focus-styles": "node scripts/check-focus-ring-contract.mjs",
     "test:focus-styles": "node --test scripts/check-focus-ring-contract.test.mjs",
     "app:changelog": "node scripts/release-notes.mjs changelog",
@@ -38,7 +39,9 @@
     "assets:fluent": "node scripts/generate-fluent-theme.mjs && node scripts/generate-fluent-icons.mjs",
     "check:fluent": "node scripts/generate-fluent-theme.mjs --check && node scripts/generate-fluent-icons.mjs --check",
     "check:architecture": "node scripts/check-architecture.mjs",
-    "test:architecture": "node --test scripts/check-architecture.test.mjs"
+    "test:architecture": "node --test scripts/check-architecture.test.mjs",
+    "lint": "prettier --check .",
+    "format": "prettier --write ."
   },
   "license": "Apache-2.0",
   "dependencies": {
@@ -78,9 +81,9 @@
     "svelte-i18n": "^4.0.1"
   },
   "devDependencies": {
-    "@sveltejs/adapter-static": "^3.0.11",
-    "@sveltejs/kit": "^2.70.4",
-    "@sveltejs/vite-plugin-svelte": "^5.1.1",
+    "@sveltejs/adapter-static": "^4.0.1",
+    "@sveltejs/kit": "^3.4.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2.12.6",
     "@testing-library/svelte": "^5.4.2",
@@ -88,11 +91,18 @@
     "@types/node": "^25.9.12",
     "@types/qrcode": "^1.5.6",
     "jsdom": "^29.1.1",
-    "svelte": "^5.59.1",
+    "prettier": "^3.10.1",
+    "prettier-plugin-svelte": "^4.1.1",
+    "prettier-plugin-tailwindcss": "^0.8.1",
+    "svelte": "^5.59.2",
     "svelte-check": "^4.7.8",
     "tailwindcss": "^4.3.5",
-    "typescript": "~5.6.3",
-    "vite": "^6.4.6",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.0",
     "vitest": "^4.1.12"
+  },
+  "imports": {
+    "#lib": "./src/lib/index.js",
+    "#lib/*": "./src/lib/*"
   }
 }

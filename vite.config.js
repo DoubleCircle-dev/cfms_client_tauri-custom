@@ -1,13 +1,61 @@
+// Tauri doesn't have a Node.js server to do proper SSR
+// so we will use adapter-static to prerender the app (SSG)
+// See: https://v2.tauri.app/start/frontend/sveltekit/ for more info
+import adapter from "@sveltejs/adapter-static";
+
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
 
 const host = process.env.TAURI_DEV_HOST;
+const iconRegistryPath = path.resolve("src/lib/shared/fluent/icon-registry.ts");
+const duotoneAssetsDir = path.resolve("src/lib/shared/fluent/assets/duotone");
+
+/** @returns {import('vite').Plugin} */
+function fluentIconsDevSync() {
+  const regenerate = () => {
+    try {
+      execFileSync(process.execPath, ["scripts/generate-fluent-icons.mjs"], {
+        stdio: "inherit",
+      });
+    } catch (error) {
+      console.error("[fluent-icons] Regeneration failed:", error instanceof Error ? error.message : error);
+    }
+  };
+
+  return {
+    name: "cfms-fluent-icons-sync",
+    apply: "serve",
+    buildStart() {
+      regenerate();
+    },
+    configureServer(server) {
+      server.watcher.add([iconRegistryPath, duotoneAssetsDir]);
+      /** @param {string} file */
+      const onChange = (file) => {
+        const resolved = path.resolve(file);
+        if (resolved === iconRegistryPath || resolved.startsWith(duotoneAssetsDir + path.sep)) {
+          regenerate();
+        }
+      };
+      server.watcher.on("add", onChange);
+      server.watcher.on("change", onChange);
+      server.watcher.on("unlink", onChange);
+    },
+  };
+}
 
 // https://vitejs.dev/config/
 export default defineConfig(async () => ({
-  plugins: [tailwindcss(), sveltekit()],
+  plugins: [
+    fluentIconsDevSync(),
+    tailwindcss(),
+    sveltekit({ preprocess: vitePreprocess(), adapter: adapter() })
+  ],
 
   // iconv-lite (encoding conversion tool) depends on Node's `buffer` module.
   // Alias it to the browser-safe npm package so the webview bundle contains a
@@ -91,20 +139,8 @@ export default defineConfig(async () => ({
         }
       : undefined,
     watch: {
-      // 3. tell vite to ignore watching `src-tauri`, and the large generated
-      // trees at the repository root that are never part of the frontend
-      // module graph:
-      //   * `target/`       - Cargo build output (tens of thousands of files)
-      //   * `build/`        - adapter-static output of a previous build
-      //   * `agent-scratch/` - tool/agent scratch files (probe logs, fixtures)
-      // Watching them makes the initial chokidar crawl very expensive and lets
-      // scratch writes trigger bogus HMR reloads.
-      ignored: [
-        "**/src-tauri/**",
-        "**/target/**",
-        "**/build/**",
-        "**/agent-scratch/**",
-      ],
+      // 3. tell vite to ignore watching `src-tauri` and Cargo workspace `target`
+      ignored: ["**/src-tauri/**", "**/target/**"],
     },
   },
   build: {

@@ -1,9 +1,9 @@
 <script lang="ts">
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import { onMount, tick, untrack } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import { InvalidAdminResponseError, type PermissionEntry } from '$lib/api';
-  import { dialogStore } from '$lib/shared/ui/dialogs.svelte.ts';
+  import { InvalidAdminResponseError, type PermissionEntry } from '#lib/api.ts';
+  import { dialogStore } from '#lib/shared/ui/dialogs.svelte.ts';
   import {
     KNOWN_GLOBAL_PERMISSIONS,
     countPermissionEntryChanges,
@@ -16,14 +16,14 @@
     type PermissionEntriesEditorData,
     type PermissionEntryFilter,
     type StartMode,
-  } from '$lib/features/access/permission-entries';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
-  import DialogActionButton from '$lib/shared/ui/DialogActionButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ModalFrame from '$lib/shared/ui/ModalFrame.svelte';
-  import PermissionEntryEditor from '$lib/features/access/PermissionEntryEditor.svelte';
-  import PermissionEntryList from '$lib/features/access/PermissionEntryList.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
+  } from '#lib/features/access/permission-entries.ts';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
+  import DialogActionButton from '#lib/shared/ui/DialogActionButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ModalFrame from '#lib/shared/ui/ModalFrame.svelte';
+  import PermissionEntryEditor from '#lib/features/access/PermissionEntryEditor.svelte';
+  import PermissionEntryList from '#lib/features/access/PermissionEntryList.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
 
   interface EditableEntry {
     key: string;
@@ -379,7 +379,7 @@
   <div class="permission-workspace">
     <header class="permission-overview">
       <span class="permission-overview-icon">
-        <Icon name="adminPanelSettings" size="21px" />
+        <Icon name="shieldSettings" size="21px" />
       </span>
       <div class="permission-overview-copy">
         <p>{description}</p>
@@ -399,14 +399,14 @@
           class="refresh-button"
           iconOnly
         >
-          <Icon name="refresh" size="18px" />
+          <Icon name="arrowClockwise" size="18px" />
         </FluentButton>
       {/if}
     </header>
 
     {#if error}
       <div class="workspace-error" role="alert">
-        <span class="cfms-icon-text__icon" style="--cfms-icon-line-height: 16px"><Icon name="errorFilled" size="17px" /></span>
+        <span class="cfms-icon-text__icon" style="--cfms-icon-line-height: 16px"><Icon name="errorCircle" size="17px" /></span>
         <p>{error}</p>
       </div>
     {/if}
@@ -460,12 +460,12 @@
             },
           })}</span>
         {:else}
-          <Icon name="checkCircle" size="16px" />
+          <Icon name="checkmarkCircle" size="16px" />
           <span>{$t('manage.permissionNoUnsavedChanges')}</span>
         {/if}
         {#if hasInvalidEntries}
           <span class="footer-validation">
-            <Icon name="errorFilled" size="14px" />
+            <Icon name="errorCircle" size="14px" />
             {$t('manage.permissionResolveErrorsBeforeSave')}
           </span>
         {/if}
@@ -483,7 +483,7 @@
             <ProgressRing size={16} strokeWidth={2.4} label={$t('common.saving')} />
             {$t('common.saving')}
           {:else}
-            <Icon name="done" size="16px" />
+            <Icon name="checkmark" size="16px" />
             {$t('manage.saveAllPermissionChanges')}
           {/if}
         </DialogActionButton>

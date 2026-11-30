@@ -1,8 +1,8 @@
-import { defaultAuditFilters, normalizeAuditActions, normalizeAuditFilters, type AuditActionFilters } from '$lib/features/administration/audit-filters';
-import { canAccessAdministration } from '$lib/features/administration/permissions';
+import { defaultAuditFilters, normalizeAuditActions, normalizeAuditFilters, type AuditActionFilters } from '#lib/features/administration/audit-filters.ts';
+import { canAccessAdministration } from '#lib/features/administration/permissions.ts';
 import { _ as t } from 'svelte-i18n';
 import { onDestroy, onMount, tick, untrack } from 'svelte';
-import { ensureEscalation } from '$lib/features/authentication/escalation.svelte.ts';
+import { ensureEscalation } from '#lib/features/authentication/escalation.svelte.ts';
 import {
   changeGroupPermissions,
   changeUserGroups,
@@ -29,22 +29,22 @@ import {
   type ManagedUserStatus,
   type PermissionEntry,
   type TwoFactorStatus,
-} from '$lib/api';
-import { dialogStore } from '$lib/shared/ui/dialogs.svelte.ts';
-import type { ManageListEditorData } from '$lib/shared/ui/ManageListEditorDialog.svelte';
-import { copyText } from '$lib/shared/platform/clipboard';
-import { canSetAccountName, canReadAuthentication, canConfigureAuthentication } from '$lib/features/authentication/auth-permissions';
-import { canSetOtherUserAvatar } from '$lib/features/authentication/avatar-permissions';
-import { authStore } from "$lib/features/authentication/auth-state.svelte.ts";
-import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-import { serverStateStore } from "$lib/features/connection/connection-state.svelte.ts";
-import { createAuditUserPreviewCache } from '$lib/features/authentication/audit-user-preview';
-import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
-import { formatDate as formatSharedDate } from '$lib/shared/format/values';
-import type { ContextMenuItem } from '$lib/shared/ui/context-menu';
-import type { IconName } from '$lib/shared/ui/icons';
-import type { PermissionEntriesEditorData } from '$lib/features/access/permission-entries';
-import { focusRovingItem, keyboardMenuAnchor, registerKeyboardCommands } from '$lib/shared/ui/keyboard';
+} from '#lib/api.ts';
+import { dialogStore } from '#lib/shared/ui/dialogs.svelte.ts';
+import type { ManageListEditorData } from '#lib/shared/ui/ManageListEditorDialog.svelte';
+import { copyText } from '#lib/shared/platform/clipboard.ts';
+import { canSetAccountName, canReadAuthentication, canConfigureAuthentication } from '#lib/features/authentication/auth-permissions.ts';
+import { canSetOtherUserAvatar } from '#lib/features/authentication/avatar-permissions.ts';
+import { authStore } from "#lib/features/authentication/auth-state.svelte.ts";
+import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+import { serverStateStore } from "#lib/features/connection/connection-state.svelte.ts";
+import { createAuditUserPreviewCache } from '#lib/features/authentication/audit-user-preview.ts';
+import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
+import { formatDate as formatSharedDate } from '#lib/shared/format/values.ts';
+import type { ContextMenuItem } from '#lib/shared/ui/context-menu.ts';
+import type { IconName } from '#lib/shared/ui/icons.ts';
+import type { PermissionEntriesEditorData } from '#lib/features/access/permission-entries.ts';
+import { focusRovingItem, keyboardMenuAnchor, registerKeyboardCommands } from '#lib/shared/ui/keyboard.ts';
 import { fromStore } from 'svelte/store';
 
 export type ManageTabKey = 'accounts' | 'groups' | 'security' | 'logs' | 'settings';
@@ -89,10 +89,10 @@ export function createManagementWorkspace() {
 
   const tabs: ManageTab[] = [
     { key: 'settings', labelKey: 'serverSettings.title', icon: 'appsSettings' },
-    { key: 'accounts', labelKey: 'manage.accounts', icon: 'supervisorAccount' },
-    { key: 'groups', labelKey: 'manage.groups', icon: 'groups' },
-    { key: 'security', labelKey: 'manage.security.title', icon: 'security' },
-    { key: 'logs', labelKey: 'manage.logs', icon: 'article' },
+    { key: 'accounts', labelKey: 'manage.accounts', icon: 'peopleTeam' },
+    { key: 'groups', labelKey: 'manage.groups', icon: 'people' },
+    { key: 'security', labelKey: 'manage.security.title', icon: 'shieldLock' },
+    { key: 'logs', labelKey: 'manage.logs', icon: 'documentText' },
   ];
 
   let activeTab = $state<ManageTabKey>('accounts');
@@ -458,7 +458,7 @@ export function createManagementWorkspace() {
       {
         id: 'copy-user-id',
         label: translator.current('manage.copyUserId'),
-        icon: 'contentCopy',
+        icon: 'copy',
         onSelect: () => handleCopyUserId(user),
       },
       { type: 'divider' },
@@ -480,14 +480,14 @@ export function createManagementWorkspace() {
       {
         id: 'edit-user-groups',
         label: translator.current('manage.editGroups'),
-        icon: 'formatListBulleted',
+        icon: 'textBulletListLtr',
         onSelect: () => handleEditUserGroups(user),
         disabled,
       },
       {
         id: 'edit-user-permissions',
         label: translator.current('manage.editPermissions'),
-        icon: 'adminPanelSettings',
+        icon: 'shieldSettings',
         onSelect: () => handleEditUserPermissions(user),
         disabled,
         hidden: !canSetUserPermissions,
@@ -503,7 +503,7 @@ export function createManagementWorkspace() {
       {
         id: 'change-user-avatar',
         label: translator.current('manage.changeUserAvatar'),
-        icon: 'accountCircle',
+        icon: 'personCircle',
         onSelect: () => handleChangeUserAvatar(user),
         disabled,
         hidden: !canManageUserAvatars,
@@ -511,7 +511,7 @@ export function createManagementWorkspace() {
       {
         id: 'manage-account',
         label: translator.current('manage.accountManagement'),
-        icon: 'manageAccounts',
+        icon: 'person',
         onSelect: () => handleManageAccount(user),
         disabled,
         hidden: !canManageUserStatus && !canManage2fa && !canReadUserAuthentication(user),
@@ -519,7 +519,7 @@ export function createManagementWorkspace() {
       {
         id: 'user-authentication',
         label: translator.current('authManagement.title'),
-        icon: 'passkey',
+        icon: 'key',
         onSelect: () => { activeDialog = { kind: 'user-authentication', user }; },
         disabled,
         hidden: !canReadUserAuthentication(user),
@@ -558,7 +558,7 @@ export function createManagementWorkspace() {
       {
         id: 'edit-group-permissions',
         label: translator.current('manage.setPermissions'),
-        icon: 'adminPanelSettings',
+        icon: 'shieldSettings',
         onSelect: () => handleEditGroupPermissions(group),
         disabled,
       },
@@ -566,7 +566,7 @@ export function createManagementWorkspace() {
       {
         id: 'delete-group',
         label: translator.current('common.delete'),
-        icon: 'groupRemove',
+        icon: 'peopleSubtract',
         onSelect: () => handleDeleteGroup(group),
         disabled,
         danger: true,

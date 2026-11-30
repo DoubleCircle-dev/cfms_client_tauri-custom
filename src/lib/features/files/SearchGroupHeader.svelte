@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import type { ParentDirectoryResolution } from '$lib/features/files/search-parent-directory-resolver.svelte.ts';
-  import { isReducedMotionEnabled } from '$lib/shared/appearance';
-  import Icon from '$lib/shared/ui/Icon.svelte';
+  import type { ParentDirectoryResolution } from '#lib/features/files/search-parent-directory-resolver.svelte.ts';
+  import { isReducedMotionEnabled } from '#lib/shared/appearance.ts';
+  import Icon from '#lib/shared/ui/Icon.svelte';
 
   interface Props {
     parentId: string;
@@ -34,6 +34,9 @@
   const resolvedName = $derived(
     resolution?.status === 'resolved' ? resolution.name : null,
   );
+  const inaccessibleName = $derived(
+    resolution?.status === 'inaccessible' ? (resolution.name ?? null) : null,
+  );
   const stateAttr = $derived(
     isResolved ? 'resolved' : isInaccessible ? 'inaccessible' : 'pending',
   );
@@ -41,7 +44,7 @@
     if (resolvedName) return `${resolvedName} (${parentId})`;
     if (isInaccessible) {
       return $t('files.searchInaccessibleParentDirectory', {
-        values: { id: parentId },
+        values: { id: inaccessibleName ? `${inaccessibleName} (${parentId})` : parentId },
       });
     }
     return parentId;
@@ -49,7 +52,7 @@
   const ariaLabel = $derived.by(() => {
     if (isInaccessible) {
       return $t('files.searchInaccessibleParentDirectory', {
-        values: { id: parentId },
+        values: { id: inaccessibleName ?? parentId },
       });
     }
     return $t('files.searchOpenParentDirectory', {
@@ -146,7 +149,7 @@
     onclick={handleClick}
   >
     <span class="search-group-chevron" aria-hidden="true">
-      <Icon name="navigateNext" size="14px" />
+      <Icon name="chevronRight" size="14px" />
     </span>
 
     {#if revealing && resolvedName}
@@ -172,7 +175,7 @@
         class:search-group-text--inaccessible={isInaccessible}
         data-search-group-label
       >
-        {parentId}
+        {inaccessibleName ?? parentId}
       </span>
     {/if}
   </button>

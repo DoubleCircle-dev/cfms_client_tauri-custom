@@ -1,26 +1,25 @@
 <script lang="ts">
-  import ChangeUsernameDialog from '$lib/features/authentication/ChangeUsernameDialog.svelte';
-  import { canSetAccountName } from '$lib/features/authentication/auth-permissions';
-  import MdOutlinedField from '$lib/shared/ui/MdOutlinedField.svelte';
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import ChangeUsernameDialog from '#lib/features/authentication/ChangeUsernameDialog.svelte';
+  import { canSetAccountName } from '#lib/features/authentication/auth-permissions.ts';
+  import MdOutlinedField from '#lib/shared/ui/MdOutlinedField.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import { goto } from '$app/navigation';
   import { tick, untrack } from 'svelte';
   import { locale, _ as t } from 'svelte-i18n';
-  import { getUserInfo, setUserNickname, serverErrorStatus, type ManagedUserInfo } from '$lib/api';
-  import { authStore } from "$lib/features/authentication/auth-state.svelte.ts";
-import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-import { serverStateStore } from "$lib/features/connection/connection-state.svelte.ts";
-  import { canSetOwnAvatar } from '$lib/features/authentication/avatar-permissions';
-  import { formatAccountTimestamp } from '$lib/features/authentication/account-profile';
-  import { copyText } from '$lib/shared/platform/clipboard';
-  import AccountPermissions from '$lib/features/authentication/AccountPermissions.svelte';
-  import UserAvatarPicker from '$lib/features/authentication/UserAvatarPicker.svelte';
-  import IconButton from '$lib/shared/ui/IconButton.svelte';
-  import AvatarPreview from '$lib/features/authentication/AvatarPreview.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
-  import SettingsPageHeader from '$lib/shared/ui/SettingsPageHeader.svelte';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
+  import { getUserInfo, setUserNickname, serverErrorStatus, type ManagedUserInfo } from '#lib/api.ts';
+  import { authStore } from "#lib/features/authentication/auth-state.svelte.ts";
+import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+import { serverStateStore } from "#lib/features/connection/connection-state.svelte.ts";
+  import { canSetOwnAvatar } from '#lib/features/authentication/avatar-permissions.ts';
+  import { formatAccountTimestamp } from '#lib/features/authentication/account-profile.ts';
+  import AccountPermissions from '#lib/features/authentication/AccountPermissions.svelte';
+  import UserAvatarPicker from '#lib/features/authentication/UserAvatarPicker.svelte';
+  import CopyButton from '#lib/shared/ui/CopyButton.svelte';
+  import AvatarPreview from '#lib/features/authentication/AvatarPreview.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
+  import SettingsPageHeader from '#lib/shared/ui/SettingsPageHeader.svelte';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
   const NICKNAME_MAX_LENGTH = 255;
   let showUsernameEditor = $state(false);
   const canChangeUsername = $derived(canSetAccountName(authStore.permissions, 'username', true));
@@ -121,16 +120,6 @@ import { serverStateStore } from "$lib/features/connection/connection-state.svel
         ? $t('settings.account.profileDenied') : formatUserFacingError(err);
     } finally {
       if (sequence === requestSequence && scope === accountScope) loading = false;
-    }
-  }
-
-  async function copyUserId() {
-    if (!info) return;
-    try {
-      await copyText(info.user_id);
-      notificationStore.success($t('settings.account.userIdCopied'));
-    } catch {
-      notificationStore.error($t('manage.userIdCopyFailed'));
     }
   }
 
@@ -333,7 +322,7 @@ import { serverStateStore } from "$lib/features/connection/connection-state.svel
             appearance="outline"
             class="action-button action-button--secondary"
           >
-            <Icon name="close" size="18px" />
+            <Icon name="dismiss" size="18px" />
             <span>{$t('common.cancel')}</span>
           </FluentButton>
           <FluentButton data-fluent-owner="routes-home-settings-account-page"
@@ -347,7 +336,7 @@ import { serverStateStore } from "$lib/features/connection/connection-state.svel
             {#if nicknameBusy}
               <ProgressRing size={17} strokeWidth={2.2} label={$t('common.saving')} tone="inherit" />
             {:else}
-              <Icon name="check" size="18px" />
+              <Icon name="checkmark" size="18px" />
             {/if}
             <span>{$t(nicknameBusy ? 'common.saving' : 'common.save')}</span>
           </FluentButton>
@@ -369,7 +358,7 @@ import { serverStateStore } from "$lib/features/connection/connection-state.svel
           disabled={loading || !serverStateStore.connected}
           onclick={refreshProfile}
         >
-          <Icon name="refresh" size="16px" />
+          <Icon name="arrowClockwise" size="16px" />
           <span>{$t('settings.account.retry')}</span>
         </FluentButton>
       </div>
@@ -381,7 +370,7 @@ import { serverStateStore } from "$lib/features/connection/connection-state.svel
     <section class="account-section profile-section" aria-labelledby="account-basic-title">
       <h2 id="account-basic-title">{$t('settings.account.basicInfo')}</h2>
       <dl class="profile-fields">
-        <div class="profile-id"><dt>{$t('settings.account.userId')}</dt><dd><code>{info.user_id}</code><IconButton icon="contentCopy" label={$t('manage.copyUserId')} onclick={copyUserId} /></dd></div>
+        <div class="profile-id"><dt>{$t('settings.account.userId')}</dt><dd><code>{info.user_id}</code><CopyButton value={info.user_id} label={$t('manage.copyUserId')} errorMessage={$t('manage.userIdCopyFailed')} /></dd></div>
         {#each profileFields as field}<div><dt>{field.label}</dt><dd>{field.value}</dd></div>{/each}
       </dl>
       <p class="section-hint">{$t('settings.account.lastLoginHint')}</p>
@@ -389,7 +378,7 @@ import { serverStateStore } from "$lib/features/connection/connection-state.svel
     <section class="account-section profile-section" aria-labelledby="account-groups-title">
       <h2 id="account-groups-title">{$t('settings.account.groups')} <span class="section-count">{info.groups?.length ?? 0}</span></h2>
       {#if info.groups?.length}
-        <ul class="group-list">{#each [...info.groups].sort() as group (group)}<li><Icon name="groups" size="18px" /><span>{group}</span></li>{/each}</ul>
+        <ul class="group-list">{#each [...info.groups].sort() as group (group)}<li><Icon name="people" size="18px" /><span>{group}</span></li>{/each}</ul>
       {:else}<p class="section-hint">{$t('settings.account.noGroups')}</p>{/if}
     </section>
     <div class="account-section profile-section"><AccountPermissions {info} /></div>
@@ -402,7 +391,7 @@ import { serverStateStore } from "$lib/features/connection/connection-state.svel
       onclick={() => goto('/home/settings/authentication')}
       appearance="subtle"
       class="action-button action-button--secondary"
-    ><Icon name="passkey" size="18px" />{$t('authManagement.title')}</FluentButton>
+    ><Icon name="key" size="18px" />{$t('authManagement.title')}</FluentButton>
   </section>
   </div>
 </div>
@@ -412,7 +401,7 @@ import { serverStateStore } from "$lib/features/connection/connection-state.svel
 {/if}
 
 <style>
-  .account-settings-page { width: min(100%, 960px); gap: 16px; color: var(--colorNeutralForeground1); }
+  .account-settings-page { color: var(--colorNeutralForeground1); }
   .account-sections { min-width: 0; border-top: 1px solid var(--colorNeutralStroke2); }
   .account-section { min-width: 0; }
   .profile-section, .authentication-link { border-top: 1px solid var(--colorNeutralStroke2); padding-block: 24px; }

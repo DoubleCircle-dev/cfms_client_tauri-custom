@@ -27,7 +27,7 @@ import {
   lineNumbers,
   rectangularSelection,
 } from '@codemirror/view';
-import { ICONS } from '$lib/shared/ui/icons';
+import { ICONS } from '#lib/shared/ui/icons.ts';
 
 /**
  * CodeMirror's basic setup with a Fluent SVG fold marker in place of its
@@ -44,7 +44,7 @@ export const codeEditorSetup: Extension = [
       marker.className = 'cfms-icon';
       marker.setAttribute('aria-hidden', 'true');
       marker.title = open ? 'Fold line' : 'Unfold line';
-      marker.innerHTML = open ? ICONS.expandMore : ICONS.breadcrumbSep;
+      marker.innerHTML = open ? ICONS.chevronDown : ICONS.chevronRight;
       return marker;
     },
   }),

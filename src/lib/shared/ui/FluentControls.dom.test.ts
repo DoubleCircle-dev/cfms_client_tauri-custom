@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import type { Switch, TextInput } from '@fluentui/web-components';
-import MdSwitch from '$lib/shared/ui/MdSwitch.svelte';
-import MdCheckbox from '$lib/shared/ui/MdCheckbox.svelte';
-import FluentButton from '$lib/shared/ui/FluentButton.svelte';
-import FluentTextInput from '$lib/shared/ui/FluentTextInput.svelte';
-import MdOutlinedField from '$lib/shared/ui/MdOutlinedField.svelte';
+import MdSwitch from '#lib/shared/ui/MdSwitch.svelte';
+import MdCheckbox from '#lib/shared/ui/MdCheckbox.svelte';
+import FluentButton from '#lib/shared/ui/FluentButton.svelte';
+import FluentTextInput from '#lib/shared/ui/FluentTextInput.svelte';
+import MdOutlinedField from '#lib/shared/ui/MdOutlinedField.svelte';
 
 afterEach(() => { cleanup(); document.body.innerHTML = ''; });
 const children = createRawSnippet(() => ({ render: () => '<span>Continue</span>' }));
@@ -183,5 +183,15 @@ describe('Svelte / Fluent interoperability', () => {
     await view.rerender({ id: 'user', label: 'Username', onkeydown: undefined });
     await fireEvent.keyDown(input, { key: 'Enter' });
     expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it('forwards fieldEnd actions to the outlined field trailing slot', async () => {
+    const fieldEnd = createRawSnippet(() => ({ render: () => '<button type="button">Browse</button>' }));
+    const view = render(FluentTextInput, { id: 'cert-path', label: 'Certificate', fieldEnd });
+    const endSlot = view.container.querySelector('.cfms-field__end');
+    expect(endSlot).not.toBeNull();
+    expect(endSlot?.contains(screen.getByRole('button', { name: 'Browse' }))).toBe(true);
+    await view.rerender({ id: 'cert-path', label: 'Certificate', fieldEnd: undefined });
+    expect(view.container.querySelector('.cfms-field__end')).toBeNull();
   });
 });

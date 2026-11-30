@@ -1,5 +1,5 @@
 <script lang="ts">
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   // Disclaimer page
   //
   // Shown on first launch before connecting to a server.  The user must
@@ -9,10 +9,10 @@
 
   import { goto } from '$app/navigation';
   import { _ as t } from 'svelte-i18n';
-  import { quitApplication } from '$lib/api';
-  import { disclaimerStore } from "$lib/features/connection/disclaimer-state.svelte.ts";
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import { isMobilePlatform } from '$lib/shared/platform/platform';
+  import { quitApplication } from '#lib/api.ts';
+  import { disclaimerStore } from "#lib/features/connection/disclaimer-state.svelte.ts";
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import { isMobilePlatform } from '#lib/shared/platform/platform.ts';
 
   let busy = $state(false);
   const isMobile = isMobilePlatform();
@@ -31,7 +31,7 @@
   <main class="disclaimer-shell" aria-labelledby="disclaimer-title">
     <section class="disclaimer-header" aria-describedby="disclaimer-intro">
       <span class="warning-symbol" aria-hidden="true">
-        <Icon name="warningAmber" size="100%" />
+        <Icon name="warning" size="100%" />
       </span>
       <h1 id="disclaimer-title">{$t('disclaimer.title')}</h1>
       <p id="disclaimer-intro">{$t('disclaimer.intro')}</p>

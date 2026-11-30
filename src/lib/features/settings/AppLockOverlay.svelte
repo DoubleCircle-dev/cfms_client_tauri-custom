@@ -1,18 +1,18 @@
 <script lang="ts">
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import { fade } from 'svelte/transition';
   import { goto } from '$app/navigation';
   import { _ as t } from 'svelte-i18n';
-  import { appLockStore, isCredentialOperationCancelled } from '$lib/features/settings/app-lock.svelte.ts';
-  import { disconnect, logout } from '$lib/api';
-  import { authStore } from "$lib/features/authentication/auth-state.svelte.ts";
-import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-import { serverStateStore } from "$lib/features/connection/connection-state.svelte.ts";
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
-  import AppPinPad from '$lib/features/settings/AppPinPad.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
-  import ViewportScaleFrame from '$lib/shared/ui/ViewportScaleFrame.svelte';
+  import { appLockStore, isCredentialOperationCancelled } from '#lib/features/settings/app-lock.svelte.ts';
+  import { disconnect, logout } from '#lib/api.ts';
+  import { authStore } from "#lib/features/authentication/auth-state.svelte.ts";
+import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+import { serverStateStore } from "#lib/features/connection/connection-state.svelte.ts";
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
+  import AppPinPad from '#lib/features/settings/AppPinPad.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
+  import ViewportScaleFrame from '#lib/shared/ui/ViewportScaleFrame.svelte';
 
   let pin = $state('');
   let busy = $state(false);
@@ -245,7 +245,7 @@ import { serverStateStore } from "$lib/features/connection/connection-state.svel
     <ViewportScaleFrame inlinePadding={40} blockPadding={136} mobileBlockPadding={36}>
       <div class="app-lock-content flex flex-col items-center text-center">
         <div class="mb-8 rounded-[2rem] bg-white/12 p-5 shadow-2xl shadow-black/20">
-          <Icon name="lock" size="64px" />
+          <Icon name="lockClosed" size="64px" />
         </div>
 
         <h2 class="text-3xl font-light tracking-normal sm:text-4xl" style="font-family: var(--font-md3-sans);">
@@ -302,7 +302,7 @@ import { serverStateStore } from "$lib/features/connection/connection-state.svel
                 {#if verificationMethod === 'platform'}
                   <ProgressRing size={18} strokeWidth={2.5} label={$t('common.verifying')} />
                 {:else}
-                  <Icon name="passkey" size={compactSecondaryUnlocks ? '22px' : '20px'} />
+                  <Icon name="key" size={compactSecondaryUnlocks ? '22px' : '20px'} />
                 {/if}
                 {#if !compactSecondaryUnlocks}
                   <span>{$t('appLock.unlock.platformButton')}</span>
@@ -332,7 +332,7 @@ import { serverStateStore } from "$lib/features/connection/connection-state.svel
             appearance="subtle"
             class="app-lock-flat-button"
           >
-            <Icon name="logout" size="20px" />
+            <Icon name="arrowExit" size="20px" />
             {$t('appLock.unlock.logoutAndDisconnect')}
           </FluentButton>
         </div>

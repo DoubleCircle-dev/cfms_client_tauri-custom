@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import '$lib/shared/i18n';
+import '#lib/shared/i18n.ts';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { locale } from 'svelte-i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SearchFilesResponse } from '$lib/api';
+import type { SearchFilesResponse } from '#lib/api.ts';
 import ServerSearchView from './ServerSearchView.svelte';
 
 beforeEach(() => {
@@ -278,5 +278,89 @@ describe('ServerSearchView', () => {
 
     await fireEvent.click(header);
     expect(onSelectParentDirectory).not.toHaveBeenCalled();
+  });
+
+  it('strikes through metadata-only inaccessible parent directory names and blocks navigation clicks', async () => {
+    const onSelectParentDirectory = vi.fn();
+    const results: SearchFilesResponse = {
+      items: [
+        { type: 'document', id: 'doc-1', title: 'MetaOnly', parent_id: 'meta-only-dir-id', size: 10 },
+      ],
+      total_count: 1,
+      page_size: 128,
+      next_cursor: null,
+      has_more: false,
+    };
+
+    const { container } = render(ServerSearchView, {
+      props: baseProps({
+        results,
+        parentDirectoryResolutions: {
+          'meta-only-dir-id': { status: 'inaccessible', name: 'Metadata Only' },
+        },
+        onSelectParentDirectory,
+      }),
+    });
+
+    const header = container.querySelector<HTMLButtonElement>('[data-search-group-header="meta-only-dir-id"]')!;
+    expect(header.dataset.searchGroupState).toBe('inaccessible');
+    expect(header.getAttribute('aria-disabled')).toBe('true');
+    expect(header.querySelector('.search-group-text--inaccessible')?.textContent).toBe('Metadata Only');
+
+    await fireEvent.click(header);
+    expect(onSelectParentDirectory).not.toHaveBeenCalled();
+  });
+
+  it('invokes context menu callbacks for directory and document rows via pointer and keyboard, but not for parent directory headers', async () => {
+    const onDirectoryContextMenu = vi.fn();
+    const onDocumentContextMenu = vi.fn();
+    const results: SearchFilesResponse = {
+      items: [
+        { type: 'directory', id: 'dir-1', name: 'Design Docs', parent_id: 'parent-1', created_time: 100, effective_mask: 3 },
+        { type: 'document', id: 'doc-1', name: 'Spec.md', parent_id: 'parent-1', size: 512, last_modified: 200, effective_mask: 1040 },
+      ],
+      total_count: 2,
+      page_size: 128,
+      next_cursor: null,
+      has_more: false,
+    };
+
+    const { container } = render(ServerSearchView, {
+      props: baseProps({
+        results,
+        onDirectoryContextMenu,
+        onDocumentContextMenu,
+      }),
+    });
+
+    const header = container.querySelector<HTMLButtonElement>('[data-search-group-header="parent-1"]')!;
+    await fireEvent.contextMenu(header);
+    await fireEvent.keyDown(header, { key: 'F10', shiftKey: true });
+    await fireEvent.keyDown(header, { key: 'ContextMenu' });
+    expect(onDirectoryContextMenu).not.toHaveBeenCalled();
+    expect(onDocumentContextMenu).not.toHaveBeenCalled();
+
+    const dirRow = container.querySelector<HTMLButtonElement>('[data-search-result-kind="directory"]')!;
+    const docRow = container.querySelector<HTMLButtonElement>('[data-search-result-kind="document"]')!;
+
+    await fireEvent.contextMenu(dirRow);
+    expect(onDirectoryContextMenu).toHaveBeenCalledTimes(1);
+    expect(onDirectoryContextMenu).toHaveBeenLastCalledWith(
+      expect.any(MouseEvent),
+      expect.objectContaining({ id: 'dir-1', effective_mask: 3 }),
+    );
+
+    await fireEvent.keyDown(dirRow, { key: 'F10', shiftKey: true });
+    expect(onDirectoryContextMenu).toHaveBeenCalledTimes(2);
+
+    await fireEvent.contextMenu(docRow);
+    expect(onDocumentContextMenu).toHaveBeenCalledTimes(1);
+    expect(onDocumentContextMenu).toHaveBeenLastCalledWith(
+      expect.any(MouseEvent),
+      expect.objectContaining({ id: 'doc-1', effective_mask: 1040 }),
+    );
+
+    await fireEvent.keyDown(docRow, { key: 'ContextMenu' });
+    expect(onDocumentContextMenu).toHaveBeenCalledTimes(2);
   });
 });

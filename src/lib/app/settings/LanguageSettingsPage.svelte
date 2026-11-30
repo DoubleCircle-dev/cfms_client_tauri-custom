@@ -1,14 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import { getLocale } from '$lib/api';
-  import { normalizeLocale, setAppLocale, type AppLocale } from '$lib/shared/i18n';
-  import { createAutoSave } from '$lib/features/settings/settings-autosave.svelte.ts';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
-  import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import SettingsPageHeader from '$lib/shared/ui/SettingsPageHeader.svelte';
-  import { focusRovingItem } from '$lib/shared/ui/keyboard';
+  import { getLocale } from '#lib/api.ts';
+  import { normalizeLocale, setAppLocale, type AppLocale } from '#lib/shared/i18n.ts';
+  import { createAutoSave } from '#lib/features/settings/settings-autosave.svelte.ts';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
+  import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+  import SettingsPageHeader from '#lib/shared/ui/SettingsPageHeader.svelte';
+  import SettingsRadioGroup, { type SettingsRadioOption } from '#lib/shared/ui/SettingsRadioGroup.svelte';
 
   const languages: Array<{ value: AppLocale; labelKey: string }> = [
     { value: 'zh_CN', labelKey: 'settings.language.chinese' },
@@ -18,6 +17,12 @@
   let language = $state<AppLocale>('zh_CN');
   let loading = $state(true);
   let error = $state<string | null>(null);
+  const languageOptions = $derived<SettingsRadioOption<AppLocale>[]>(
+    languages.map((option) => ({
+      value: option.value,
+      label: $t(option.labelKey),
+    })),
+  );
   const autoSave = createAutoSave({
     onError: (message) => {
       error = message;
@@ -56,62 +61,36 @@
   function resetLanguage() {
     selectLanguage('zh_CN');
   }
-
-  function handleLanguageKeydown(event: KeyboardEvent) {
-    const next = focusRovingItem(event, event.currentTarget as HTMLElement, {
-      selector: '[data-radio-item]',
-      orientation: 'both',
-    });
-    next?.click();
-  }
 </script>
 
 <div class="workspace-page settings-page-shell">
   <SettingsPageHeader
     title={$t('settings.language.title')}
-    icon="language"
+    description={$t('settings.language.description')}
+    icon="localLanguageGlobe"
     resetDisabled={loading}
     onReset={resetLanguage}
   />
 
-  <section class="settings-section-list settings-section space-y-4">
-    <div class="settings-section-heading">
-      <h2 class="text-sm font-semibold text-md3-on-surface" style="font-family: var(--font-md3-sans);">
-        {$t('settings.language.display')}
-      </h2>
-      <p class="text-xs text-md3-on-surface-variant mt-1">
-        {$t('settings.language.current', { values: { language: selectedLanguageLabel } })}
+  <div class="settings-section-list">
+    <section class="settings-section" aria-labelledby="language-display-heading">
+      <div class="settings-section-heading">
+        <h2 id="language-display-heading">{$t('settings.language.display')}</h2>
+        <p>{$t('settings.language.current', { values: { language: selectedLanguageLabel } })}</p>
+      </div>
+
+      <SettingsRadioGroup
+        options={languageOptions}
+        value={language}
+        ariaLabel={$t('settings.language.display')}
+        disabled={loading}
+        {loading}
+        onSelect={selectLanguage}
+      />
+
+      <p class="settings-footnote">
+        {$t('settings.language.restart')}
       </p>
-    </div>
-
-    <div class="space-y-2" role="radiogroup" tabindex="-1" aria-label={$t('settings.language.display')} onkeydown={handleLanguageKeydown}>
-      {#each languages as option}
-        <button
-          data-radio-item
-          type="button"
-          role="radio"
-          aria-checked={language === option.value}
-          tabindex={language === option.value ? 0 : -1}
-          class="flex w-full items-center gap-3 px-3 py-2.5 rounded-lg text-left
-                 bg-md3-surface-container-high text-sm text-md3-on-surface
-                 border border-md3-outline/50 transition-colors hover:bg-md3-primary-container/15 disabled:cursor-not-allowed disabled:opacity-60"
-          style="font-family: var(--font-md3-sans);"
-          disabled={loading}
-          onclick={() => selectLanguage(option.value)}
-        >
-          <span
-            class="{language === option.value ? 'text-md3-primary-emphasis' : 'text-md3-on-surface-variant'}"
-            aria-hidden="true"
-          >
-            <Icon name={language === option.value ? 'radioChecked' : 'radioUnchecked'} filled={language === option.value} size="22px" />
-          </span>
-          {$t(option.labelKey)}
-        </button>
-      {/each}
-    </div>
-
-    <p class="text-xs text-md3-on-surface-variant">
-      {$t('settings.language.restart')}
-    </p>
-  </section>
+    </section>
+  </div>
 </div>

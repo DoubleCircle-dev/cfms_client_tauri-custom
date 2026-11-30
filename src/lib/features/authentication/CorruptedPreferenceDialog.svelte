@@ -1,12 +1,12 @@
 <script lang="ts">
-  import MdOutlinedField from '$lib/shared/ui/MdOutlinedField.svelte';
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import MdOutlinedField from '#lib/shared/ui/MdOutlinedField.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import { onDestroy } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import DialogActionButton from '$lib/shared/ui/DialogActionButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ModalFrame from '$lib/shared/ui/ModalFrame.svelte';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
+  import DialogActionButton from '#lib/shared/ui/DialogActionButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ModalFrame from '#lib/shared/ui/ModalFrame.svelte';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
 
   let {
     onDelete,
@@ -65,7 +65,7 @@
         class="grid h-16 w-16 place-items-center rounded-xl bg-md3-warning-container text-md3-warning"
         aria-hidden="true"
       >
-        <Icon name="warningAmber" size="40px" />
+        <Icon name="warning" size="40px" />
       </div>
       <p class="text-sm leading-6 text-md3-on-surface">
         {$t(
@@ -114,7 +114,7 @@
                   class="text-md3-on-surface-variant transition-colors hover:text-md3-on-surface"
                   iconOnly
                 >
-                  <Icon name="visibility" size="18px" />
+                  <Icon name="eye" size="18px" />
                 </FluentButton>
               {/snippet}
             </MdOutlinedField>
@@ -155,7 +155,7 @@
               <Icon name="lockOpen" size="18px" />
               <span>{$t('dialog.corruptedPreference.recover')}</span>
             </span>
-            <Icon name="breadcrumbSep" size="18px" />
+            <Icon name="chevronRight" size="18px" />
           </FluentButton>
         {/if}
       </div>

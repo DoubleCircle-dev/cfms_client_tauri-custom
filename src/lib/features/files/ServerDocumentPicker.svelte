@@ -1,19 +1,20 @@
 <script lang="ts">
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import { onMount } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { _ as t } from 'svelte-i18n';
   import {
     type ServerDirectoryEntry,
     type ServerDocumentEntry,
-  } from '$lib/api';
-  import { formatDirectoryPath } from '$lib/features/files/file-browser';
-  import { createDirectoryPickerState } from '$lib/features/files/directory-picker-state.svelte.ts';
-  import Breadcrumb from '$lib/features/files/Breadcrumb.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ModalFrame from '$lib/shared/ui/ModalFrame.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
-  import VirtualList from '$lib/shared/ui/VirtualList.svelte';
+  } from '#lib/api.ts';
+  import { EFFECTIVE_OP, hasEffectiveOp } from '#lib/features/access/effective-permissions.ts';
+  import { formatDirectoryPath } from '#lib/features/files/file-browser.ts';
+  import { createDirectoryPickerState } from '#lib/features/files/directory-picker-state.svelte.ts';
+  import Breadcrumb from '#lib/features/files/Breadcrumb.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ModalFrame from '#lib/shared/ui/ModalFrame.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
+  import VirtualList from '#lib/shared/ui/VirtualList.svelte';
 
   type PickerRow =
     | { kind: 'folder'; folder: ServerDirectoryEntry }
@@ -47,12 +48,21 @@
   const loading = $derived(picker.loading);
   const loadError = $derived(picker.loadError);
 
-  const visibleDocuments = $derived(documents.filter(documentFilter));
+  const visibleFolders = $derived(
+    folders.filter((folder) => hasEffectiveOp(folder.effective_mask, EFFECTIVE_OP.LIST_DIRECTORY)),
+  );
+  const visibleDocuments = $derived(
+    documents.filter(
+      (document) =>
+        hasEffectiveOp(document.effective_mask, EFFECTIVE_OP.READ_CONTENT)
+        && documentFilter(document),
+    ),
+  );
   const coarsePointer = new MediaQuery('(pointer: coarse)', false);
   const rowHeight = $derived(coarsePointer.current ? 48 : 40);
   const currentPath = $derived(formatDirectoryPath(breadcrumb));
   const pickerRows = $derived.by<PickerRow[]>(() => [
-    ...folders.map((folder) => ({ kind: 'folder' as const, folder })),
+    ...visibleFolders.map((folder) => ({ kind: 'folder' as const, folder })),
     ...visibleDocuments.map((document) => ({ kind: 'document' as const, document })),
   ]);
 
@@ -132,7 +142,7 @@
             iconOnly
             aria-label={$t('common.refresh')}
           >
-            <Icon name="refresh" size="18px" />
+            <Icon name="arrowClockwise" size="18px" />
           </FluentButton>
         </div>
       </div>
@@ -147,7 +157,7 @@
       {:else if loadError}
         <div class="rounded-lg border border-md3-error/35 bg-md3-error-container/20 p-4 text-sm text-md3-on-error-container">
           <div class="mb-3 flex items-start gap-2">
-            <span class="cfms-icon-text__icon"><Icon name="warningAmber" size="18px" /></span>
+            <span class="cfms-icon-text__icon"><Icon name="warning" size="18px" /></span>
             <p class="min-w-0 break-words">{loadError}</p>
           </div>
           <FluentButton data-fluent-owner="lib-components-server-document-picker"
@@ -157,7 +167,7 @@
             tone="danger"
             class="rounded bg-md3-error-container px-3 py-1.5 text-xs font-medium transition-all "
           >
-            <Icon name="refresh" size="16px" />
+            <Icon name="arrowClockwise" size="16px" />
             {$t('common.refresh')}
           </FluentButton>
         </div>
@@ -170,7 +180,7 @@
               class="server-picker-row server-picker-parent"
               onclick={navigateToParent}
             >
-              <span class="text-md3-primary-emphasis"><Icon name="arrowUpward" size="20px" /></span>
+              <span class="text-md3-primary-emphasis"><Icon name="arrowUp" size="20px" /></span>
               <span class="min-w-0 truncate">{$t('files.parentDirectory')}</span>
             </button>
           {/if}
@@ -213,9 +223,9 @@
                   class="server-picker-row server-picker-document"
                   class:server-picker-row--last={index === pickerRows.length - 1}
                 >
-                  <span class="text-md3-on-surface-variant"><Icon name="filePresent" size="20px" /></span>
+                  <span class="text-md3-on-surface-variant"><Icon name="document" size="20px" /></span>
                   <span class="min-w-0 truncate text-sm text-md3-on-surface">{row.document.title}</span>
-                  <span class="text-md3-primary-emphasis"><Icon name="done" size="18px" /></span>
+                  <span class="text-md3-primary-emphasis"><Icon name="checkmark" size="18px" /></span>
                 </button>
               {/if}
             {/snippet}

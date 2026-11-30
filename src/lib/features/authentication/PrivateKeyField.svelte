@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import { getManagedAuthKeys, pickAuthPrivateKey, releaseAuthPrivateKey, selectManagedAuthKey, type AuthPrivateKeyInfo, type ManagedAuthKeySummary } from '$lib/api';
-  import { shortKeyIdentity } from '$lib/features/authentication/auth-policy-editor';
-  import { publicKeyError } from '$lib/features/authentication/public-key-errors';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import MdOutlinedField from '$lib/shared/ui/MdOutlinedField.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
+  import { getManagedAuthKeys, pickAuthPrivateKey, releaseAuthPrivateKey, selectManagedAuthKey, type AuthPrivateKeyInfo, type ManagedAuthKeySummary } from '#lib/api.ts';
+  import { shortKeyIdentity } from '#lib/features/authentication/auth-policy-editor.ts';
+  import { publicKeyError } from '#lib/features/authentication/public-key-errors.ts';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import MdOutlinedField from '#lib/shared/ui/MdOutlinedField.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
 
   let { selection = $bindable<AuthPrivateKeyInfo | null>(null), passphrase = $bindable(''), username = '', disabled = false, invalid = false, describedBy, id = 'auth-private-key' }:
     { selection?: AuthPrivateKeyInfo | null; passphrase?: string; username?: string | null; disabled?: boolean; invalid?: boolean; describedBy?: string; id?: string } = $props();
@@ -125,7 +125,7 @@
     onclick={() => chooseManaged(key.keyId)}
   >
     <span class="key-picker-icon" aria-hidden="true">
-      <Icon name="passkey" size="22px" />
+      <Icon name="key" size="22px" />
     </span>
     <span class="key-picker-copy">
       <span class="key-picker-title-row">
@@ -157,7 +157,7 @@
       {#if choosingManagedId === key.keyId}
         <ProgressRing size={18} label={$t('common.loading')} />
       {:else if isSelected}
-        <Icon name="checkCircle" filled size="18px" />
+        <Icon name="checkmarkCircle" filled size="18px" />
       {/if}
     </span>
   </button>
@@ -186,7 +186,7 @@
     disabled={disabled || choosing || Boolean(choosingManagedId)}
     aria-describedby={`${id}-help${describedBy ? ` ${describedBy}` : ''}`}
   >
-    <span class="key-picker-icon" aria-hidden="true"><Icon name="passkey" size="22px" /></span>
+    <span class="key-picker-icon" aria-hidden="true"><Icon name="key" size="22px" /></span>
     <span class="key-picker-copy">
       <strong>{externalSelected ? selection?.filename : $t('publicKey.chooseFile')}</strong>
       <span class="key-picker-meta">{externalSelected ? selection?.algorithm : $t('publicKey.fileType')}</span>

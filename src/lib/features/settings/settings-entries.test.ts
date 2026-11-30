@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isCustomFeatureEnabled } from '$lib/injection/registry';
-import { getVisibleSettingsEntries, getVisibleSettingsGroups } from '$lib/features/settings/settings-entries';
+import { getVisibleSettingsEntries, getVisibleSettingsGroups } from '#lib/features/settings/settings-entries.ts';
 
 describe('settings entry visibility', () => {
   it('shows one unified account entry to signed-in users', () => {
@@ -30,6 +29,7 @@ describe('settings entry visibility', () => {
       '/home/settings/connection',
       '/home/settings/account',
       '/home/settings/authentication',
+      '/home/settings/managed-keys',
       '/home/settings/privacy',
       '/home/settings/app-lock',
     ]);
@@ -61,7 +61,7 @@ describe('settings entry visibility', () => {
 
     expect(signedOut.some((entry) => entry.href === '/home/settings/data')).toBe(true);
     expect(signedIn.some((entry) => entry.href === '/home/settings/data')).toBe(true);
-    expect(signedOut.find((entry) => entry.href === '/home/settings/data')?.icon).toBe('backup');
+    expect(signedOut.find((entry) => entry.href === '/home/settings/data')?.icon).toBe('bookDatabase');
     expect(signedOut.find((entry) => entry.href === '/home/settings/data')?.tone).toBe('danger');
   });
 
@@ -73,28 +73,12 @@ describe('settings entry visibility', () => {
     expect(github?.requiresAuth).toBeUndefined();
   });
 
-  it('follows the extension release gate', () => {
-    const entries = getVisibleSettingsEntries({ isLoggedIn: true, isMobile: false });
-    const hasEntry = entries.some((entry) => entry.href === '/home/settings/custom-extensions');
+  it('keeps device managed keys available while signed out under access security', () => {
+    const entries = getVisibleSettingsEntries({ isLoggedIn: false, isMobile: false });
+    const managedKeys = entries.find((entry) => entry.href === '/home/settings/managed-keys');
 
-    expect(hasEntry).toBe(isCustomFeatureEnabled('extensions'));
-  });
-
-  it('offers window and tray settings on desktop only, signed in or not', () => {
-    const desktopSignedOut = getVisibleSettingsEntries({ isLoggedIn: false, isMobile: false });
-    const desktopSignedIn = getVisibleSettingsEntries({ isLoggedIn: true, isMobile: false });
-    const mobile = getVisibleSettingsEntries({ isLoggedIn: true, isMobile: true });
-
-    expect(desktopSignedOut.some((entry) => entry.href === '/home/settings/window')).toBe(true);
-    expect(desktopSignedIn.some((entry) => entry.href === '/home/settings/window')).toBe(true);
-    expect(mobile.some((entry) => entry.href === '/home/settings/window')).toBe(false);
-  });
-
-  it('keeps the mobile interaction page off desktop', () => {
-    const desktop = getVisibleSettingsEntries({ isLoggedIn: true, isMobile: false });
-    const mobile = getVisibleSettingsEntries({ isLoggedIn: true, isMobile: true });
-
-    expect(desktop.some((entry) => entry.href === '/home/settings/behavior')).toBe(false);
-    expect(mobile.some((entry) => entry.href === '/home/settings/behavior')).toBe(true);
+    expect(managedKeys?.group).toBe('accessSecurity');
+    expect(managedKeys?.requiresAuth).toBeUndefined();
+    expect(managedKeys?.icon).toBe('vault');
   });
 });

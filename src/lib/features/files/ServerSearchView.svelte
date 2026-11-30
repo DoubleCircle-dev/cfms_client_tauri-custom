@@ -8,23 +8,23 @@
     SearchDirectoryEntry,
     SearchDocumentEntry,
     SearchFilesResponse,
-  } from '$lib/api';
+  } from '#lib/api.ts';
   import {
     buildGroupedSearchDisplayRows,
     toSearchResultRows,
     type SearchDisplayRow,
-  } from '$lib/features/files/search-grouping';
-  import { ROOT_DIRECTORY_ID } from '$lib/features/files/file-browser';
-  import type { ParentDirectoryResolution } from '$lib/features/files/search-parent-directory-resolver.svelte.ts';
-  import SearchGroupHeader from '$lib/features/files/SearchGroupHeader.svelte';
-  import type { SearchTypeFilter } from '$lib/features/files/server-search-controller.svelte.ts';
-  import type { SortDirection, SortField } from '$lib/features/files/sorting';
-  import { isReducedMotionEnabled } from '$lib/shared/appearance';
-  import { formatBytes, formatDate } from '$lib/shared/format/values';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
-  import VirtualList from '$lib/shared/ui/VirtualList.svelte';
-  import { focusRovingItem } from '$lib/shared/ui/keyboard';
+  } from '#lib/features/files/search-grouping.ts';
+  import { ROOT_DIRECTORY_ID } from '#lib/features/files/file-browser.ts';
+  import type { ParentDirectoryResolution } from '#lib/features/files/search-parent-directory-resolver.svelte.ts';
+  import SearchGroupHeader from '#lib/features/files/SearchGroupHeader.svelte';
+  import type { SearchTypeFilter } from '#lib/features/files/server-search-controller.svelte.ts';
+  import type { SortDirection, SortField } from '#lib/features/files/sorting.ts';
+  import { isReducedMotionEnabled } from '#lib/shared/appearance.ts';
+  import { formatBytes, formatDate } from '#lib/shared/format/values.ts';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
+  import VirtualList from '#lib/shared/ui/VirtualList.svelte';
+  import { focusRovingItem } from '#lib/shared/ui/keyboard.ts';
 
   interface Props {
     query: string;
@@ -43,6 +43,8 @@
     onSelectParentDirectory: (parentId: string, parentName?: string) => void;
     onSelectDirectory: (directory: SearchDirectoryEntry) => void;
     onSelectDocument: (document: SearchDocumentEntry) => void;
+    onDirectoryContextMenu?: (event: MouseEvent | KeyboardEvent, directory: SearchDirectoryEntry) => void;
+    onDocumentContextMenu?: (event: MouseEvent | KeyboardEvent, document: SearchDocumentEntry) => void;
     onObserveParentDirectory?: (parentId: string) => (() => void) | void;
     onParentDirectoryRevealed?: (parentId: string) => void;
   }
@@ -64,6 +66,8 @@
     onSelectParentDirectory,
     onSelectDirectory,
     onSelectDocument,
+    onDirectoryContextMenu,
+    onDocumentContextMenu,
     onObserveParentDirectory,
     onParentDirectoryRevealed,
   }: Props = $props();
@@ -285,6 +289,14 @@
       onClose();
     }
   }
+
+  function handleResultRowKeydown(event: KeyboardEvent, openMenu?: () => void) {
+    if (!openMenu) return;
+    if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') {
+      event.preventDefault();
+      openMenu();
+    }
+  }
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -346,7 +358,7 @@
                 onmousedown={(event) => event.preventDefault()}
                 onclick={handleClearQuery}
               >
-                <Icon name="close" size="18px" />
+                <Icon name="dismiss" size="18px" />
               </button>
             </div>
           {/if}
@@ -374,7 +386,7 @@
                 onmousedown={(event) => event.preventDefault()}
               >
                 <span class="search-box-submit-icon">
-                  <Icon name="arrowForward" size="18px" />
+                  <Icon name="arrowRight" size="18px" />
                 </span>
               </button>
             </div>
@@ -421,7 +433,7 @@
 
       <div class="search-sort-controls">
         <span class="search-sort-label">
-          <Icon name="sort" size="16px" />
+          <Icon name="arrowSortDownLines" size="16px" />
           <span>{$t('workspace.sort')}</span>
         </span>
         <span class="search-sort-divider" aria-hidden="true"></span>
@@ -511,7 +523,14 @@
                     type="button"
                     class="search-result-row"
                     data-search-result-kind="directory"
+                    data-search-result-id={row.directory.id}
                     onclick={() => onSelectDirectory(row.directory)}
+                    oncontextmenu={onDirectoryContextMenu
+                      ? (event) => onDirectoryContextMenu(event, row.directory)
+                      : undefined}
+                    onkeydown={onDirectoryContextMenu
+                      ? (event) => handleResultRowKeydown(event, () => onDirectoryContextMenu(event, row.directory))
+                      : undefined}
                   >
                     <span class="search-result-icon search-result-icon--directory">
                       <Icon name="folder" size="20px" />
@@ -529,10 +548,17 @@
                     type="button"
                     class="search-result-row"
                     data-search-result-kind="document"
+                    data-search-result-id={row.document.id}
                     onclick={() => onSelectDocument(row.document)}
+                    oncontextmenu={onDocumentContextMenu
+                      ? (event) => onDocumentContextMenu(event, row.document)
+                      : undefined}
+                    onkeydown={onDocumentContextMenu
+                      ? (event) => handleResultRowKeydown(event, () => onDocumentContextMenu(event, row.document))
+                      : undefined}
                   >
                     <span class="search-result-icon">
-                      <Icon name="filePresent" size="20px" />
+                      <Icon name="document" size="20px" />
                     </span>
                     <span class="search-result-main">
                       <span class="search-result-name">

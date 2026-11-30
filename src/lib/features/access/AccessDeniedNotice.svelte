@@ -1,30 +1,6 @@
 <script lang="ts">
-  import { _ as t } from 'svelte-i18n';
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import type { Capability, PermissionExplanation } from '$lib/permission-explainer';
-
-  /**
-   * Literal keys, so the unused-message checker keeps seeing them.
-   */
-  const CAPABILITY_LABELS: Record<Capability, string> = {
-    view: 'files.permissionCapabilityView',
-    download: 'files.permissionCapabilityDownload',
-    modify: 'files.permissionCapabilityModify',
-    delete: 'files.permissionCapabilityDelete',
-  };
-
-  const STATE_LABELS = {
-    granted: 'files.permissionStateGranted',
-    denied: 'files.permissionStateDenied',
-    unverified: 'files.permissionStateUnverified',
-  } as const;
-
-  const STATE_ICONS = {
-    granted: 'check',
-    denied: 'close',
-    unverified: 'help',
-  } as const;
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
 
   let {
     title,
@@ -57,9 +33,9 @@
   aria-live="polite"
 >
   <div class="access-denied-icon" aria-hidden="true">
-    <Icon name="lock" size={presentation === 'dialog' ? '44px' : '54px'} />
+    <Icon name="lockClosed" size={presentation === 'dialog' ? '44px' : '54px'} />
     <span class="access-denied-badge">
-      <Icon name="remove" size={presentation === 'dialog' ? '13px' : '15px'} />
+      <Icon name="subtract" size={presentation === 'dialog' ? '13px' : '15px'} />
     </span>
   </div>
 
@@ -70,7 +46,7 @@
 
   {#if subject}
     <div class="access-denied-subject" title={subject}>
-      <Icon name="filePresent" size="18px" />
+      <Icon name="document" size="18px" />
       <span>{subject}</span>
     </div>
   {/if}
@@ -199,7 +175,7 @@
       class="access-denied-action"
     >
       {#if presentation === 'page'}
-        <Icon name="arrowBack" size="18px" />
+        <Icon name="arrowLeft" size="18px" />
       {/if}
       <span>{actionLabel}</span>
     </FluentButton>

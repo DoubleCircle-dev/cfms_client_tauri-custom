@@ -1,9 +1,9 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import Breadcrumb from '$lib/features/files/Breadcrumb.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
+  import Breadcrumb from '#lib/features/files/Breadcrumb.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
 
   interface Props {
     segments: Array<{ label: string; path: string }>;
@@ -121,7 +121,7 @@
         </span>
       {:else if value.length > 0}
         <button class="file-address__action" type="button" title={$t('common.clear')} aria-label={$t('common.clear')} onclick={clearInput}>
-          <Icon name="close" size="18px" />
+          <Icon name="dismiss" size="18px" />
         </button>
       {/if}
     </form>

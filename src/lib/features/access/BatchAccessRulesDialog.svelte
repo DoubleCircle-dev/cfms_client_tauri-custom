@@ -2,8 +2,8 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { _ as t } from 'svelte-i18n';
   import type { ObjectType } from 'codemirror-lang-cacl';
-  import { getNodeDacl } from '$lib/api';
-  import type { ServerCaclDiagnostic } from '$lib/api/types';
+  import { getNodeDacl } from '#lib/api.ts';
+  import type { ServerCaclDiagnostic } from '#lib/api/types.ts';
   import {
     BatchAccessRulesController,
     batchRulesTargetKey,
@@ -12,18 +12,19 @@
     type BatchRulesProblem,
     type BatchRulesSnapshot,
     type BatchRulesTarget,
-  } from '$lib/features/access/batch-access-rules';
-  import { accessRulesDraftFingerprint } from '$lib/features/access/access-rules-edit';
-  import { parseCaclToModel } from '$lib/features/access/cacl-model';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
-  import { dialogStore, type ChoiceDialogOption } from '$lib/shared/ui/dialogs.svelte.ts';
-  import AccessRulesManager, { type CaclDraftState } from '$lib/features/access/AccessRulesManager.svelte';
-  import DialogActionButton from '$lib/shared/ui/DialogActionButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import MdCheckbox from '$lib/shared/ui/MdCheckbox.svelte';
-  import ModalFrame from '$lib/shared/ui/ModalFrame.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
-  import VirtualList from '$lib/shared/ui/VirtualList.svelte';
+  } from '#lib/features/access/batch-access-rules.ts';
+  import { accessRulesDraftFingerprint } from '#lib/features/access/access-rules-edit.ts';
+  import { parseCaclToModel } from '#lib/features/access/cacl-model.ts';
+  import { canReadDacl, canWriteDacl } from '#lib/features/access/effective-permissions.ts';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
+  import { dialogStore, type ChoiceDialogOption } from '#lib/shared/ui/dialogs.svelte.ts';
+  import AccessRulesManager, { type CaclDraftState } from '#lib/features/access/AccessRulesManager.svelte';
+  import DialogActionButton from '#lib/shared/ui/DialogActionButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import MdCheckbox from '#lib/shared/ui/MdCheckbox.svelte';
+  import ModalFrame from '#lib/shared/ui/ModalFrame.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
+  import VirtualList from '#lib/shared/ui/VirtualList.svelte';
 
   let {
     targets,
@@ -66,8 +67,13 @@
   let draftRuleCount = $state(0);
   let draftRecursive = $state(false);
   let intent = $state<'ok' | 'apply'>('apply');
-  let templateKey = $state(untrack(() => roots.some((target) => batchRulesTargetKey(target) === initialTemplateKey)
-    ? initialTemplateKey! : batchRulesTargetKey(roots[0])));
+  let templateKey = $state(untrack(() => {
+    const initial = roots.find((target) => batchRulesTargetKey(target) === initialTemplateKey);
+    if (initial && canReadDacl(initial.effectiveMask)) return batchRulesTargetKey(initial);
+    const firstReadable = roots.find((target) => canReadDacl(target.effectiveMask));
+    return batchRulesTargetKey(firstReadable ?? roots[0]);
+  }));
+  let loadedTemplateEffectiveMask = $state<number | null>(null);
   let templateLoading = $state(false);
   let templateError = $state<string | null>(null);
   let templateSource = $state<string | null>(null);
@@ -96,7 +102,12 @@
 
   const busy = $derived(['scanning', 'running', 'waiting', 'deciding'].includes(snapshot.phase));
   const guardIssue = $derived(checkGuard());
-  const canSubmit = $derived(initialized && !templateLoading && !guardIssue && !busy
+  const isReadOnly = $derived(
+    roots.length === 1
+      ? !canWriteDacl(loadedTemplateEffectiveMask ?? roots[0].effectiveMask)
+      : !roots.some((target) => canWriteDacl(target.effectiveMask)),
+  );
+  const canSubmit = $derived(!isReadOnly && initialized && !templateLoading && !guardIssue && !busy
     && !preparing && !refreshing && stage === 'edit' && validDraft !== null && !validDraft.hasErrors);
   const dirty = $derived(recursive || baseline === null || (validDraft !== null
     && accessRulesDraftFingerprint(validDraft.dacl) !== baseline));
@@ -173,7 +184,12 @@
   });
 
   onMount(() => {
-    void loadTemplate();
+    const initialTarget = roots.find((item) => batchRulesTargetKey(item) === templateKey);
+    if (initialTarget && !canReadDacl(initialTarget.effectiveMask) && !isReadOnly) {
+      createBlank();
+    } else {
+      void loadTemplate();
+    }
     const timer = setInterval(() => { now = Date.now(); }, 1_000);
     return () => clearInterval(timer);
   });
@@ -265,7 +281,7 @@
           },
         ]
       : [
-          { value: 'retry', label: $t('common.retry'), icon: 'refresh', intent: 'primary' },
+          { value: 'retry', label: $t('common.retry'), icon: 'arrowClockwise', intent: 'primary' },
           { value: 'skip', label: $t('files.batchRules.skip') },
           { value: 'skip_all', label: $t('files.batchRules.skipAll') },
         ];
@@ -325,6 +341,7 @@
       const current = await getNodeDacl(target.objectType, target.objectId, true);
       if (disposed || request !== templateRequest || revision !== editRevision || checkGuard()) return;
       if (typeof current?.dacl !== 'string') throw new Error($t('files.batchRules.problem.invalid_response'));
+      loadedTemplateEffectiveMask = typeof current.effective_mask === 'number' ? current.effective_mask : null;
       editorDacl = current.dacl;
       editorAnnotatedDacl = typeof current.annotated_dacl === 'string' ? current.annotated_dacl : null;
       editorResetRevision += 1;
@@ -558,7 +575,7 @@
           <div class="batch-rules-status"><ProgressRing size={16} label={$t('common.loadingEllipsis')} /><span>{$t('common.loadingEllipsis')}</span></div>
         {:else if templateError}
           <div class="batch-inline-notice batch-inline-notice--danger" role="alert">
-            <span class="cfms-icon-text__icon"><Icon name="errorFilled" size={16} /></span>
+            <span class="cfms-icon-text__icon"><Icon name="errorCircle" size={16} /></span>
             <span class="batch-inline-notice-text">{templateError}</span>
             <DialogActionButton onclick={loadTemplate} disabled={!!guardIssue}>{$t('common.retry')}</DialogActionButton>
           </div>
@@ -569,19 +586,19 @@
         {/if}
         {#if isMultiSelection && templateError}
           <div class="batch-inline-notice batch-inline-notice--danger" role="alert">
-            <span class="cfms-icon-text__icon"><Icon name="errorFilled" size={16} /></span>
+            <span class="cfms-icon-text__icon"><Icon name="errorCircle" size={16} /></span>
             <span class="batch-inline-notice-text">{templateError}</span>
           </div>
         {/if}
         {#if guardIssue}
           <div class="batch-inline-notice batch-inline-notice--danger" role="alert">
-            <span class="cfms-icon-text__icon"><Icon name="errorFilled" size={16} /></span>
+            <span class="cfms-icon-text__icon"><Icon name="errorCircle" size={16} /></span>
             <span class="batch-inline-notice-text">{problemText(guardIssue)}</span>
           </div>
         {/if}
         {#if singleRunProblem}
           <div class="batch-inline-notice batch-inline-notice--danger" role="alert">
-            <span class="cfms-icon-text__icon"><Icon name="errorFilled" size={16} /></span>
+            <span class="cfms-icon-text__icon"><Icon name="errorCircle" size={16} /></span>
             <span class="batch-inline-notice-text">{singleRunProblem}</span>
           </div>
         {/if}
@@ -590,7 +607,7 @@
             <span class="cfms-icon-text__icon"><Icon name="warning" size={16} /></span>
             <span class="batch-inline-notice-text">{refreshError}</span>
             <DialogActionButton onclick={retryRefresh} disabled={refreshing || !!guardIssue}>
-              <Icon name="refresh" size={16} />
+              <Icon name="arrowClockwise" size={16} />
               {$t('files.batchRules.retryRefresh')}
             </DialogActionButton>
           </div>
@@ -602,7 +619,7 @@
         {/if}
         {#if appliedCount !== null}
           <div class="batch-inline-notice batch-inline-notice--success" role="status">
-            <span class="cfms-icon-text__icon"><Icon name="checkCircle" size={16} /></span>
+            <span class="cfms-icon-text__icon"><Icon name="checkmarkCircle" size={16} /></span>
             <span class="batch-inline-notice-text">{$t('files.batchRules.applied', { values: { count: appliedCount } })}</span>
           </div>
         {/if}
@@ -619,6 +636,7 @@
         {canListGroups}
         resetRevision={editorResetRevision}
         saving={busy || preparing || refreshing || !initialized}
+        readOnly={isReadOnly}
         submitDisabled={!canSubmit}
         onDraftChange={(draft) => { validDraft = draft; }}
         onEdit={() => { editRevision += 1; appliedCount = null; singleRunProblem = null; singleRunDiagnostics = []; }}
@@ -632,7 +650,7 @@
                 <ProgressRing size={16} label={$t('files.setPermissions')} />
                 <span>{statusText}</span>
               </div>
-            {:else if roots.some((target) => target.objectType === 'directory')}
+            {:else if !isReadOnly && roots.some((target) => target.objectType === 'directory')}
               <div class="recursive-block">
                 <label class="batch-rules-choice recursive-choice">
                   <MdCheckbox bind:checked={recursive} disabled={!initialized || templateLoading} ariaLabel={$t('files.batchRules.recursive')} />
@@ -649,6 +667,8 @@
                   <Icon name="stop" size={16} />
                   {$t('files.batchRules.stop')}
                 </DialogActionButton>
+              {:else if isReadOnly}
+                <DialogActionButton onclick={close}>{$t('common.close')}</DialogActionButton>
               {:else}
                 <DialogActionButton variant="primary" data-dialog-default onclick={() => submit('ok')} disabled={!canSubmit}>{$t('files.batchRules.ok')}</DialogActionButton>
                 <DialogActionButton onclick={close}>{$t('common.cancel')}</DialogActionButton>
@@ -665,7 +685,7 @@
         <section class="batch-run-header">
           {#if guardIssue}
             <div class="batch-callout batch-callout--danger" role="alert">
-              <span class="cfms-icon-text__icon"><Icon name="errorFilled" size={16} /></span>
+              <span class="cfms-icon-text__icon"><Icon name="errorCircle" size={16} /></span>
               <span>{problemText(guardIssue)}</span>
             </div>
           {/if}
@@ -676,11 +696,11 @@
                 {#if busy || preparing}
                   <ProgressRing size={20} strokeWidth={2.2} label={$t('files.setPermissions')} />
                 {:else if runTone === 'success'}
-                  <Icon name="checkCircle" size={20} filled />
+                  <Icon name="checkmarkCircle" size={20} filled />
                 {:else if runTone === 'stopped'}
                   <Icon name="stop" size={20} filled />
                 {:else if runTone === 'danger'}
-                  <Icon name="errorFilled" size={20} filled />
+                  <Icon name="errorCircle" size={20} filled />
                 {:else}
                   <Icon name="warning" size={20} filled />
                 {/if}
@@ -698,7 +718,7 @@
                 </p>
                 {#if (busy || preparing) && activeTarget}
                   <p class="batch-run-active-target" title={activeTarget.path ?? activeTarget.objectId}>
-                    <Icon name={activeTarget.objectType === 'directory' ? 'folder' : 'filePresent'} size={14} />
+                    <Icon name={activeTarget.objectType === 'directory' ? 'folder' : 'document'} size={14} />
                     <span class="batch-run-active-name">{activeTarget.name}</span>
                     {#if activeTarget.path || activeTarget.objectId}
                       <span class="batch-run-active-path" class:batch-run-mono={!activeTarget.path}>{activeTarget.path ?? activeTarget.objectId}</span>
@@ -738,14 +758,14 @@
               {#if snapshot.stopReason}
                 <div class="batch-callout {snapshot.stopReason.kind === 'stopped' ? 'batch-callout--neutral' : 'batch-callout--danger'}" role={snapshot.stopReason.kind === 'stopped' ? 'status' : 'alert'}>
                   <span class="cfms-icon-text__icon">
-                    <Icon name={snapshot.stopReason.kind === 'stopped' ? 'stop' : 'errorFilled'} size={16} />
+                    <Icon name={snapshot.stopReason.kind === 'stopped' ? 'stop' : 'errorCircle'} size={16} />
                   </span>
                   <span>{problemText(snapshot.stopReason)}</span>
                 </div>
               {/if}
               {#if !busy && waitSeconds > 0}
                 <div class="batch-callout batch-callout--warning" role="status">
-                  <span class="cfms-icon-text__icon"><Icon name="accessTime" size={16} /></span>
+                  <span class="cfms-icon-text__icon"><Icon name="clock" size={16} /></span>
                   <span>{$t('files.batchRules.cooldown', { values: { seconds: waitSeconds } })}</span>
                 </div>
               {/if}
@@ -757,7 +777,7 @@
               {/if}
               {#if refreshError}
                 <div class="batch-callout batch-callout--danger" role="alert">
-                  <span class="cfms-icon-text__icon"><Icon name="errorFilled" size={16} /></span>
+                  <span class="cfms-icon-text__icon"><Icon name="errorCircle" size={16} /></span>
                   <span>{refreshError}</span>
                 </div>
               {/if}
@@ -800,7 +820,7 @@
 
           {#if filteredResults.length === 0}
             <div class="batch-rules-empty">
-              <Icon name="filterList" size={28} />
+              <Icon name="filter" size={28} />
               <p>{$t('files.batchRules.noResults')}</p>
               {#if filter !== 'all'}
                 <DialogActionButton variant="secondary" onclick={() => { filter = 'all'; }}>
@@ -814,7 +834,7 @@
                 {@const tone = rowStatusTone(item)}
                 <div class="batch-rules-result">
                   <div class="batch-result-icon" aria-hidden="true">
-                    <Icon name={item.target.objectType === 'directory' ? 'folder' : 'filePresent'} size={18} />
+                    <Icon name={item.target.objectType === 'directory' ? 'folder' : 'document'} size={18} />
                   </div>
                   <div class="batch-rules-result-copy">
                     <strong class="batch-result-name" title={item.target.name}>{item.target.name}</strong>
@@ -824,7 +844,7 @@
                     {#if item.problem}
                       <div class="batch-result-problem" class:batch-result-problem--warning={item.status === 'unconfirmed'}>
                         <span class="cfms-icon-text__icon">
-                          <Icon name={item.status === 'unconfirmed' ? 'warning' : 'errorFilled'} size={14} />
+                          <Icon name={item.status === 'unconfirmed' ? 'warning' : 'errorCircle'} size={14} />
                         </span>
                         <span>{problemText(item.problem)}</span>
                       </div>
@@ -834,15 +854,15 @@
                     {#if tone === 'working'}
                       <ProgressRing size={12} strokeWidth={2} label={$t(rowStatusKey(item))} />
                     {:else if tone === 'success'}
-                      <Icon name="checkCircle" size={14} />
+                      <Icon name="checkmarkCircle" size={14} />
                     {:else if tone === 'failed'}
-                      <Icon name="errorFilled" size={14} />
+                      <Icon name="errorCircle" size={14} />
                     {:else if tone === 'unconfirmed'}
                       <Icon name="warning" size={14} />
                     {:else if tone === 'skipped'}
-                      <Icon name="block" size={14} />
+                      <Icon name="prohibited" size={14} />
                     {:else}
-                      <Icon name="accessTime" size={14} />
+                      <Icon name="clock" size={14} />
                     {/if}
                     <span>{$t(rowStatusKey(item))}</span>
                   </span>
@@ -859,25 +879,25 @@
             <div class="batch-run-footer-recovery">
               {#if counts.pending > 0 || (snapshot.phase === 'paused' && counts.failed > 0)}
                 <DialogActionButton variant="primary" onclick={() => run(() => controller.continuePending())} disabled={refreshing || !!guardIssue}>
-                  <Icon name="resume" size={16} />
+                  <Icon name="play" size={16} />
                   {$t('files.batchRules.continuePending')}
                 </DialogActionButton>
               {/if}
               {#if counts.failed > 0}
                 <DialogActionButton variant={counts.pending > 0 ? 'tonal' : 'primary'} onclick={() => run(() => controller.retryFailed())} disabled={refreshing || !!guardIssue}>
-                  <Icon name="refresh" size={16} />
+                  <Icon name="arrowClockwise" size={16} />
                   {$t('files.batchRules.retryFailed')}
                 </DialogActionButton>
               {/if}
               {#if counts.unconfirmed > 0}
                 <DialogActionButton variant="tonal" onclick={() => { confirmation = 'resubmit'; }} disabled={refreshing || !!guardIssue}>
-                  <Icon name="restartAlt" size={16} />
+                  <Icon name="arrowCounterclockwise" size={16} />
                   {$t('files.batchRules.resubmitUnconfirmed')}
                 </DialogActionButton>
               {/if}
               {#if refreshError}
                 <DialogActionButton variant="tonal" onclick={retryRefresh} disabled={refreshing || !!guardIssue}>
-                  <Icon name="refresh" size={16} />
+                  <Icon name="arrowClockwise" size={16} />
                   {$t('files.batchRules.retryRefresh')}
                 </DialogActionButton>
               {/if}
@@ -892,12 +912,12 @@
             {:else}
               {#if stage === 'scan' && snapshot.phase === 'paused'}
                 <DialogActionButton variant="primary" data-dialog-default onclick={() => retryScan(true)} disabled={!!guardIssue}>
-                  <Icon name="resume" size={16} />
+                  <Icon name="play" size={16} />
                   {$t('files.batchRules.resumeScan')}
                 </DialogActionButton>
               {/if}
               <DialogActionButton variant="tonal" onclick={backToEdit} disabled={refreshing}>
-                <Icon name="arrowBack" size={16} />
+                <Icon name="arrowLeft" size={16} />
                 {$t('files.batchRules.backToEdit')}
               </DialogActionButton>
               <DialogActionButton onclick={close} disabled={refreshing}>{$t('common.close')}</DialogActionButton>

@@ -2,7 +2,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { AuthPolicy, AuthPolicyReplacement, AuthPurpose, AuthStatus, TwoFactorSetup, TwoFactorStatus, UserAuthentication } from './types/authentication';
 import type { JsonValue } from './types/common';
-import type { ServerInfo, ServerState } from './types/connection';
+import type { ServerCertificateSnapshot, ServerInfo, ServerState } from './types/connection';
 
 /** Log in with username + password. Derives KEK via PBKDF2 on the Rust side.
  *
@@ -53,9 +53,70 @@ export interface ManagedAuthKeyInventory {
   rescueKeys: ManagedAuthKeySummary[];
 }
 
+export type ManagedAuthKeyBackend =
+  | 'hardware_tpm'
+  | 'hardware_android_keystore'
+  | 'os_secure_store';
+
+export type ManagedAuthKeyStorageState = 'usable' | 'invalidated' | 'unavailable';
+
+export interface InspectedManagedAuthKey {
+  keyId: string;
+  backend: ManagedAuthKeyBackend;
+  hardwareBacked: boolean;
+  algorithm: string;
+  fingerprint: string;
+  publicKey: string;
+  label: string | null;
+  serverAddress: string;
+  credentialId: string | null;
+  createdAt: number;
+  storageState: ManagedAuthKeyStorageState;
+  matchesCurrentServer: boolean;
+  matchesCurrentUser: boolean;
+}
+
+export interface UnindexedManagedAuthKey {
+  keyId: string;
+  backend: ManagedAuthKeyBackend;
+  hardwareBacked: boolean;
+  algorithm: string | null;
+  fingerprint: string | null;
+}
+
+export interface ManagedAuthKeyInspection {
+  storageAvailable: boolean;
+  hardwareBacked: boolean;
+  indexCorrupted: boolean;
+  currentServerAddress: string | null;
+  indexedKeys: InspectedManagedAuthKey[];
+  unindexedKeys: UnindexedManagedAuthKey[];
+}
+
+export interface ManagedAuthKeyDeleteTarget {
+  keyId: string;
+  backend: ManagedAuthKeyBackend;
+}
+
+export interface ManagedAuthKeyDeleteFailure {
+  keyId: string;
+  error: string;
+}
+
+export interface DeleteManagedAuthKeysResult {
+  deletedKeyIds: string[];
+  failed: ManagedAuthKeyDeleteFailure[];
+}
+
 export type PublicKeyInteraction = { kind: 'signing' } | { kind: 'select_key'; interaction_id: string };
 export const getManagedAuthKeys = (username?: string | null): Promise<ManagedAuthKeyInventory> =>
   invoke('get_managed_auth_keys', { username: username ?? null });
+export const inspectManagedAuthKeys = (): Promise<ManagedAuthKeyInspection> =>
+  invoke('inspect_managed_auth_keys');
+export const deleteManagedAuthKeys = (
+  targets: ManagedAuthKeyDeleteTarget[],
+): Promise<DeleteManagedAuthKeysResult> =>
+  invoke('delete_managed_auth_keys', { targets });
 export const selectManagedAuthKey = (keyId: string): Promise<AuthPrivateKeyInfo> => invoke('select_managed_auth_key', { keyId });
 export const pickAuthPrivateKey = (): Promise<AuthPrivateKeyInfo | null> => invoke('pick_auth_private_key');
 export const releaseAuthPrivateKey = (keyRef: string): Promise<void> => invoke('release_auth_private_key', { keyRef });
@@ -170,6 +231,23 @@ export async function getAuthStatus(): Promise<AuthStatus> {
 /** Get the current server-connection state (connected, address, lockdown). */
 export async function getServerState(): Promise<ServerState> {
   return invoke("get_server_state");
+}
+
+/** Get the active server connection's TLS metadata and peer certificate chain. */
+export async function getServerCertificateInfo(): Promise<ServerCertificateSnapshot | null> {
+  return invoke("get_server_certificate_info");
+}
+
+/** Export a certificate from the active connection as a PEM file.
+ *  Returns the destination path, or null when the user cancels the save dialog. */
+export async function exportServerCertificatePem(
+  connectionId: number,
+  certificateIndex: number,
+): Promise<string | null> {
+  return invoke("export_server_certificate_pem", {
+    connectionId,
+    certificateIndex,
+  });
 }
 
 /** Get the authenticated user's TOTP credential status. */

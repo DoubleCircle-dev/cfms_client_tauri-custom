@@ -1189,6 +1189,7 @@ mod tests {
             size,
             last_modified: None,
             sha256: sha256.map(ToString::to_string),
+            effective_mask: None,
         }
     }
 

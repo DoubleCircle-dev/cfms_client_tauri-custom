@@ -1,12 +1,13 @@
 <script lang="ts">
-  import MdOutlinedField from '$lib/shared/ui/MdOutlinedField.svelte';
+  import MdOutlinedField from '#lib/shared/ui/MdOutlinedField.svelte';
   import type { Snippet } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import type { ManagedAuthKeyInventory, ManagedAuthKeySummary, UserAuthentication } from '$lib/api';
-  import { AUTH_PURPOSES, authMethodName, credentialName, shortKeyIdentity, type AuthCredential } from '$lib/features/authentication/auth-policy-editor';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import DialogActionButton from '$lib/shared/ui/DialogActionButton.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
+  import type { ManagedAuthKeyInventory, ManagedAuthKeySummary, UserAuthentication } from '#lib/api.ts';
+  import { AUTH_PURPOSES, authMethodName, credentialName, shortKeyIdentity, type AuthCredential } from '#lib/features/authentication/auth-policy-editor.ts';
+  import { countOrphanedKeysForCurrentAccount } from '#lib/features/authentication/managed-keys.ts';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import DialogActionButton from '#lib/shared/ui/DialogActionButton.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
 
   let { inventory, managedKeys = null, writable, busy, managed = false, canChangePassword, onPassword, onRegister, onGenerate, onEdit, onDelete, authenticator }: {
     inventory: UserAuthentication;
@@ -71,6 +72,12 @@
     }
   }
   const outlinedId = $props.id();
+  const orphanedLocalKeyCount = $derived(
+    managed ? 0 : countOrphanedKeysForCurrentAccount(managedKeys, inventory),
+  );
+  const hasAnyLocalManagedKeys = $derived(
+    !managed && Boolean(managedKeys && (managedKeys.boundKeys.length > 0 || managedKeys.rescueKeys.length > 0)),
+  );
 </script>
 
 <div class="auth-method-list">
@@ -86,12 +93,12 @@
     {/each}
   </section>
   <section class="auth-method" aria-labelledby="auth-totp-heading">
-    <div class="auth-method-heading"><Icon name="verifiedUser" size="22px" /><div class="auth-grow"><h2 id="auth-totp-heading">{$t('authManagement.totpName')}</h2><p>{$t('authManagement.totpHelp')}</p></div></div>
+    <div class="auth-method-heading"><Icon name="personSquareCheckmark" size="22px" /><div class="auth-grow"><h2 id="auth-totp-heading">{$t('authManagement.totpName')}</h2><p>{$t('authManagement.totpHelp')}</p></div></div>
     {#each inventory.credentials.filter((c) => c.method === 'totp' && c.active) as credential (credential.credential_id)}<p class="auth-usage">{usage(credential.credential_id)}</p>{/each}
     {@render authenticator()}
   </section>
   <section class="auth-method" aria-labelledby="auth-keys-heading">
-    <div class="auth-method-heading"><Icon name="passkey" size="22px" /><div class="auth-grow"><h2 id="auth-keys-heading">{$t('authentication.publickey')}</h2><p>{$t('authManagement.publickeyHelp')}</p></div><DialogActionButton disabled={!writable} onclick={() => { adding = !adding; }} aria-expanded={adding}>{$t(adding ? 'authManagement.cancelAddKey' : 'authManagement.addKey')}</DialogActionButton></div>
+    <div class="auth-method-heading"><Icon name="key" size="22px" /><div class="auth-grow"><h2 id="auth-keys-heading">{$t('authentication.publickey')}</h2><p>{$t('authManagement.publickeyHelp')}</p></div><DialogActionButton disabled={!writable} onclick={() => { adding = !adding; }} aria-expanded={adding}>{$t(adding ? 'authManagement.cancelAddKey' : 'authManagement.addKey')}</DialogActionButton></div>
     <ul class="auth-key-list">
       {#each inventory.credentials.filter((c) => c.method === 'publickey') as credential (credential.credential_id)}
         {@const localKey = findManagedKey(credential)}
@@ -136,7 +143,7 @@
             {:else}
               <div class="auth-generate-copy auth-generate-copy--warning">
                 <span class="cfms-icon-text__icon" aria-hidden="true">
-                  <Icon name="warningAmber" size="16px" />
+                  <Icon name="warning" size="16px" />
                 </span>
                 <p role="status" class="auth-notice">{$t('authManagement.generateUnavailable')}</p>
               </div>
@@ -162,6 +169,28 @@
           </DialogActionButton>
         </div>
       </form>
+    {/if}
+    {#if orphanedLocalKeyCount > 0}
+      <div class="auth-orphan-notice" role="status">
+        <span class="cfms-icon-text__icon" aria-hidden="true">
+          <Icon name="warning" size="16px" />
+        </span>
+        <span class="auth-orphan-notice__copy">
+          {$t('authManagement.orphanedManagedKeysNotice', { values: { count: orphanedLocalKeyCount } })}
+        </span>
+        <a class="auth-device-keys-link" href="/home/settings/managed-keys">
+          <span>{$t('authManagement.reviewOrphanedKeys')}</span>
+          <Icon name="chevronRight" size="16px" />
+        </a>
+      </div>
+    {:else if hasAnyLocalManagedKeys}
+      <div class="auth-device-keys-footer">
+        <a class="auth-device-keys-link" href="/home/settings/managed-keys">
+          <Icon name="vault" size="16px" />
+          <span>{$t('authManagement.manageDeviceKeys')}</span>
+          <Icon name="chevronRight" size="16px" />
+        </a>
+      </div>
     {/if}
   </section>
   {#each inventory.credentials.filter((c) => !['password', 'totp', 'publickey'].includes(c.method)) as credential (credential.credential_id)}

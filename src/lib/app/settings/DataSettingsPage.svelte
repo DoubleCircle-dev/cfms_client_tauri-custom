@@ -1,12 +1,12 @@
 <script lang="ts">
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import { _ as t } from 'svelte-i18n';
-  import { resetLocalData } from '$lib/api';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import LocalDataResetDialog from '$lib/features/settings/LocalDataResetDialog.svelte';
-  import SettingsPageHeader from '$lib/shared/ui/SettingsPageHeader.svelte';
-  import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
+  import { resetLocalData } from '#lib/api.ts';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import LocalDataResetDialog from '#lib/features/settings/LocalDataResetDialog.svelte';
+  import SettingsPageHeader from '#lib/shared/ui/SettingsPageHeader.svelte';
+  import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
 
   let dialogOpen = $state(false);
   let busy = $state(false);
@@ -31,29 +31,43 @@
   <SettingsPageHeader
     title={$t('settings.localData.title')}
     description={$t('settings.localData.description')}
-    icon="backup"
+    icon="bookDatabase"
   />
 
   <div class="settings-section-list">
-    <section class="settings-section space-y-4">
+    <section class="settings-section" aria-labelledby="local-data-reset-heading">
+      <div class="settings-row">
+        <div class="settings-section-heading settings-row__copy">
+          <h2 id="local-data-reset-heading">{$t('settings.localData.cardTitle')}</h2>
+          <p>{$t('settings.localData.cardDescription')}</p>
+        </div>
+
+        <div class="settings-row__control">
+          <FluentButton
+            type="button"
+            onclick={() => { dialogOpen = true; }}
+            appearance="outline"
+            tone="danger"
+          >
+            <Icon name="arrowCounterclockwise" size="18px" />
+            {$t('settings.localData.openAction')}
+          </FluentButton>
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-section" aria-labelledby="local-data-managed-keys-heading">
       <div class="settings-section-heading">
-        <h2 class="text-sm font-semibold text-md3-on-surface" style="font-family: var(--font-md3-sans);">
-          {$t('settings.localData.cardTitle')}
-        </h2>
-        <p class="mt-1 text-xs leading-5 text-md3-on-surface-variant">
-          {$t('settings.localData.cardDescription')}
-        </p>
+        <h2 id="local-data-managed-keys-heading">{$t('settings.localData.managedKeysCardTitle')}</h2>
+        <p>{$t('settings.localData.managedKeysCardDescription')}</p>
       </div>
 
-      <FluentButton data-fluent-owner="routes-home-settings-data-page"
-        type="button"
-        onclick={() => { dialogOpen = true; }}
-        appearance="subtle"
-        class="reset-app-button"
-      >
-        <Icon name="restartAlt" size="19px" />
-        {$t('settings.localData.openAction')}
-      </FluentButton>
+      <a href="/home/settings/managed-keys" class="settings-text-link">
+        <span>{$t('settings.localData.managedKeysLink')}</span>
+        <span class="settings-text-link__arrow" aria-hidden="true">
+          <Icon name="chevronRight" size="14px" />
+        </span>
+      </a>
     </section>
   </div>
 </div>
@@ -64,36 +78,3 @@
   onClose={closeDialog}
   onConfirm={confirmReset}
 />
-
-<style>
-  :global(.reset-app-button[data-fluent-owner="routes-home-settings-data-page"]) {
-    display: inline-flex;
-    min-height: 2.5rem;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    border-radius: var(--borderRadiusMedium);
-    padding-inline: 1rem;
-    color: var(--color-md3-on-primary-container);
-    background: var(--color-md3-primary-container);
-    font: 600 14px/20px var(--font-md3-sans);
-    transition:
-      background-color var(--motion-duration-short4) var(--motion-easing-standard),
-      box-shadow var(--motion-duration-short4) var(--motion-easing-standard),
-      transform var(--motion-duration-short4) var(--motion-easing-emphasized-decelerate);
-  }
-
-  :global(.reset-app-button[data-fluent-owner="routes-home-settings-data-page"]:hover) {
-    background: color-mix(
-      in srgb,
-      var(--color-md3-on-primary-container) 8%,
-      var(--color-md3-primary-container)
-    );
-    box-shadow: 0 2px 6px color-mix(in srgb, var(--color-md3-on-surface) 16%, transparent);
-    transform: translateY(-1px);
-  }
-
-  :global(.reset-app-button[data-fluent-owner="routes-home-settings-data-page"]:active) {
-    transform: none;
-  }
-</style>

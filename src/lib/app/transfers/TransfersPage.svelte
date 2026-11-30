@@ -1,44 +1,44 @@
 <script lang="ts">
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import { onMount, untrack } from 'svelte';
-  import { open } from '$lib/shared/platform/native-dialog';
+  import { open } from '#lib/shared/platform/native-dialog.ts';
   import { _ as t } from 'svelte-i18n';
-  import type { DownloadTaskDto, UploadTaskDto, TransferControlAction, BatchActionResult } from '$lib/api';
+  import type { DownloadTaskDto, UploadTaskDto, TransferControlAction, BatchActionResult } from '#lib/api.ts';
   import {
     cancelDownload, controlTransferTasks, deleteDownloadedFiles, getDownloadTasks, getUploadTasks,
     getDocument, getDocumentInfo, openDownloadedFile, pauseDownload, removeTransferRecords,
     resumeDownload, retryDownload, retryUploadTask,
-  } from '$lib/api';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
-  import { dialogStore } from '$lib/shared/ui/dialogs.svelte.ts';
-  import { downloadStore } from "$lib/features/transfers/download-state.svelte.ts";
-import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-import { uploadStore } from "$lib/features/transfers/upload-state.svelte.ts";
-  import { downloadBatchSnapshots, refreshDownloadBatches } from '$lib/features/transfers/download-batch-control';
+  } from '#lib/api.ts';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
+  import { dialogStore } from '#lib/shared/ui/dialogs.svelte.ts';
+  import { downloadStore } from "#lib/features/transfers/download-state.svelte.ts";
+import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+import { uploadStore } from "#lib/features/transfers/upload-state.svelte.ts";
+  import { downloadBatchSnapshots, refreshDownloadBatches } from '#lib/features/transfers/download-batch-control.ts';
   import {
     buildDownloadTaskRows,
     type DownloadTaskRow,
-  } from '$lib/features/transfers/download-task-groups';
+  } from '#lib/features/transfers/download-task-groups.ts';
   import {
     TRANSFER_SECTION_ORDER, downloadSection, matchesTransferQuery,
     uploadSection, type TransferSectionFilter, type TransferSectionKey,
-  } from '$lib/features/transfers/transfer-task-view';
-  import { registerKeyboardCommands } from '$lib/shared/ui/keyboard';
-  import { pickDirectory } from '$lib/shared/platform/directory-picker';
-  import { flyScale } from '$lib/shared/motion/transitions';
-  import VirtualList from '$lib/shared/ui/VirtualList.svelte';
-  import DownloadTaskCard from '$lib/features/transfers/DownloadTaskCard.svelte';
-  import DownloadTaskGroupHeader from '$lib/features/transfers/DownloadTaskGroupHeader.svelte';
-  import DocumentIdDownloadDialog from '$lib/features/transfers/DocumentIdDownloadDialog.svelte';
-  import UploadTaskCard from '$lib/features/transfers/UploadTaskCard.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import MdCheckbox from '$lib/shared/ui/MdCheckbox.svelte';
-  import UploadTaskGroupHeader from '$lib/features/transfers/UploadTaskGroupHeader.svelte';
-  import ContextMenu from '$lib/shared/ui/ContextMenu.svelte';
-  import type { ContextMenuItem } from '$lib/shared/ui/context-menu';
-  import { buildUploadTaskRows, canControlTransfer, matchesCleanup, transferId, type UploadTaskGroup, type CleanupKind, type TransferTask } from '$lib/features/transfers/transfer-batches';
-  import TaskActionButton from '$lib/features/transfers/TaskActionButton.svelte';
-  import { TRANSFER_ACTIONS, transferControlMenu, transferCleanupMenu } from '$lib/features/transfers/transfer-actions';
+  } from '#lib/features/transfers/transfer-task-view.ts';
+  import { registerKeyboardCommands } from '#lib/shared/ui/keyboard.ts';
+  import { pickDirectory } from '#lib/shared/platform/directory-picker.ts';
+  import { flyScale } from '#lib/shared/motion/transitions.ts';
+  import VirtualList from '#lib/shared/ui/VirtualList.svelte';
+  import DownloadTaskCard from '#lib/features/transfers/DownloadTaskCard.svelte';
+  import DownloadTaskGroupHeader from '#lib/features/transfers/DownloadTaskGroupHeader.svelte';
+  import DocumentIdDownloadDialog from '#lib/features/transfers/DocumentIdDownloadDialog.svelte';
+  import UploadTaskCard from '#lib/features/transfers/UploadTaskCard.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import MdCheckbox from '#lib/shared/ui/MdCheckbox.svelte';
+  import UploadTaskGroupHeader from '#lib/features/transfers/UploadTaskGroupHeader.svelte';
+  import ContextMenu from '#lib/shared/ui/ContextMenu.svelte';
+  import type { ContextMenuItem } from '#lib/shared/ui/context-menu.ts';
+  import { buildUploadTaskRows, canControlTransfer, matchesCleanup, transferId, type UploadTaskGroup, type CleanupKind, type TransferTask } from '#lib/features/transfers/transfer-batches.ts';
+  import TaskActionButton from '#lib/features/transfers/TaskActionButton.svelte';
+  import { TRANSFER_ACTIONS, transferControlMenu, transferCleanupMenu } from '#lib/features/transfers/transfer-actions.ts';
 
   type TaskTab = 'downloads' | 'uploads';
   type GroupAction = 'pause' | 'resume' | 'retry' | 'cancel' | 'delete' | 'remove';
@@ -470,7 +470,7 @@ import { uploadStore } from "$lib/features/transfers/upload-state.svelte.ts";
     <div class="task-header-actions">
       <TaskActionButton
         presentation="labelled"
-        icon="download"
+        icon="arrowDownload"
         label={$t('tasks.downloadByIdAction')}
         tone="primary"
         onclick={openDirectDownloadDialog}
@@ -485,14 +485,14 @@ import { uploadStore } from "$lib/features/transfers/upload-state.svelte.ts";
         class="icon-button"
         iconOnly
       >
-        <Icon name="refresh" size="20px" />
+        <Icon name="arrowClockwise" size="20px" />
       </FluentButton>
     </div>
   </header>
 
   <div class="task-tabs" role="tablist" aria-label={$t('tasks.title')}>
-    <button data-fluent-owner="routes-home-tasks-page" role="tab" disabled={bulkBusy} aria-selected={activeTab === 'downloads'} tabindex={activeTab === 'downloads' ? 0 : -1} class:active={activeTab === 'downloads'} onclick={() => (activeTab = 'downloads')} onkeydown={handleTabKeydown}><Icon name="download" size="18px" /> {$t('tasks.downloads')} <span>{downloadTasks.length}</span></button>
-    <button data-fluent-owner="routes-home-tasks-page" role="tab" disabled={bulkBusy} aria-selected={activeTab === 'uploads'} tabindex={activeTab === 'uploads' ? 0 : -1} class:active={activeTab === 'uploads'} onclick={() => (activeTab = 'uploads')} onkeydown={handleTabKeydown}><Icon name="upload" size="18px" /> {$t('tasks.uploads')} <span>{uploadTasks.length}</span></button>
+    <button data-fluent-owner="routes-home-tasks-page" role="tab" disabled={bulkBusy} aria-selected={activeTab === 'downloads'} tabindex={activeTab === 'downloads' ? 0 : -1} class:active={activeTab === 'downloads'} onclick={() => (activeTab = 'downloads')} onkeydown={handleTabKeydown}><Icon name="arrowDownload" size="18px" /> {$t('tasks.downloads')} <span>{downloadTasks.length}</span></button>
+    <button data-fluent-owner="routes-home-tasks-page" role="tab" disabled={bulkBusy} aria-selected={activeTab === 'uploads'} tabindex={activeTab === 'uploads' ? 0 : -1} class:active={activeTab === 'uploads'} onclick={() => (activeTab = 'uploads')} onkeydown={handleTabKeydown}><Icon name="arrowUpload" size="18px" /> {$t('tasks.uploads')} <span>{uploadTasks.length}</span></button>
   </div>
 
   <div class="task-toolbar" role="toolbar" aria-label={$t('tasks.filters')}>
@@ -509,7 +509,7 @@ import { uploadStore } from "$lib/features/transfers/upload-state.svelte.ts";
             appearance="subtle"
             class="cfms-control-action"
             iconOnly
-          ><Icon name="close" size="16px" /></FluentButton>
+          ><Icon name="dismiss" size="16px" /></FluentButton>
         </span>
       {/if}
     </label>
@@ -539,7 +539,7 @@ import { uploadStore } from "$lib/features/transfers/upload-state.svelte.ts";
       {/each}
       <FluentButton appearance="subtle" iconOnly class="bulk-menu-trigger" title={moreScopeLabel} aria-label={moreScopeLabel} onclick={openCleanupMenu}
         disabled={bulkBusy || !cleanupItems.some(item => !('type' in item) && !item.hidden)} aria-haspopup="menu" aria-expanded={cleanupMenu.open}>
-        <Icon name="more" size="20px" />
+        <Icon name="moreHorizontal" size="20px" />
       </FluentButton>
     </div>
   </div>
@@ -555,13 +555,13 @@ import { uploadStore } from "$lib/features/transfers/upload-state.svelte.ts";
   {/if}
 
   {#if errorMessage}
-    <div class="error-banner" role="alert" in:flyScale={{ y: -4, duration: 180 }}><Icon name="errorFilled" size="18px" /><span>{errorMessage}</span><FluentButton data-fluent-owner="routes-home-tasks-page"
+    <div class="error-banner" role="alert" in:flyScale={{ y: -4, duration: 180 }}><Icon name="errorCircle" size="18px" /><span>{errorMessage}</span><FluentButton data-fluent-owner="routes-home-tasks-page"
   onclick={() => (errorMessage = '')}
   aria-label={$t('common.close')}
   type="button"
   appearance="subtle"
   iconOnly
-><Icon name="close" size="16px" /></FluentButton></div>
+><Icon name="dismiss" size="16px" /></FluentButton></div>
   {/if}
   <section class="task-list-shell" aria-busy={loading}>
     {#if currentRows.length > 0}
@@ -604,7 +604,7 @@ import { uploadStore } from "$lib/features/transfers/upload-state.svelte.ts";
         {/snippet}
       </VirtualList>
     {:else if !loading}
-      <div class="empty-state" in:flyScale={{ y: 8, duration: 220 }}><Icon name={activeTab === 'downloads' ? 'downloadDone' : 'upload'} size="44px" /><h2>{activeTab === 'downloads' ? $t('tasks.noDownloadTasks') : $t('tasks.noUploadTasks')}</h2><p>{searchQuery ? $t('tasks.noSearchResults') : $t('tasks.emptyHint')}</p></div>
+      <div class="empty-state" in:flyScale={{ y: 8, duration: 220 }}><Icon name={activeTab === 'downloads' ? 'arrowDownload' : 'arrowUpload'} size="44px" /><h2>{activeTab === 'downloads' ? $t('tasks.noDownloadTasks') : $t('tasks.noUploadTasks')}</h2><p>{searchQuery ? $t('tasks.noSearchResults') : $t('tasks.emptyHint')}</p></div>
     {/if}
   </section>
 </div>

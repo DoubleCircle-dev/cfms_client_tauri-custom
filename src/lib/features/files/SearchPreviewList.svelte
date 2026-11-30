@@ -1,10 +1,10 @@
 <script lang="ts">
   import { _ as t } from 'svelte-i18n';
-  import type { SearchDirectoryEntry, SearchDocumentEntry } from '$lib/api';
-  import type { SearchResultRow } from '$lib/features/files/search-grouping';
-  import { formatBytes, formatDate } from '$lib/shared/format/values';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
+  import type { SearchDirectoryEntry, SearchDocumentEntry } from '#lib/api.ts';
+  import type { SearchResultRow } from '#lib/features/files/search-grouping.ts';
+  import { formatBytes, formatDate } from '#lib/shared/format/values.ts';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
 
   interface Props {
     id: string;
@@ -87,7 +87,7 @@
           class="search-preview-icon"
           class:search-preview-icon--directory={row.kind === 'directory'}
         >
-          <Icon name={row.kind === 'directory' ? 'folder' : 'filePresent'} size="20px" />
+          <Icon name={row.kind === 'directory' ? 'folder' : 'document'} size="20px" />
         </span>
         <span class="search-preview-main">
           <span

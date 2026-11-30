@@ -1,7 +1,7 @@
 import { type HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import type { Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { ICON_VARIANTS } from '$lib/shared/ui/icons';
+import { ICON_VARIANTS } from '#lib/shared/ui/icons.ts';
 
 const MASK_BASE = {
   maskRepeat: 'no-repeat',
@@ -110,7 +110,7 @@ export function createCodeEditorTheme(
       '.cm-lint-marker-error': {
         content: 'normal',
         ...maskIconStyle(
-          ICON_VARIANTS.errorFilled.smallFilled,
+          ICON_VARIANTS.errorCircle.smallFilled,
           'var(--colorStatusDangerForeground1, var(--color-md3-error))',
         ),
       },
@@ -211,7 +211,7 @@ export function createCodeEditorTheme(
         borderLeft: 'none',
       },
       '.cm-diagnostic-error::before': maskIconStyle(
-        ICON_VARIANTS.errorFilled.smallFilled,
+        ICON_VARIANTS.errorCircle.smallFilled,
         'var(--colorStatusDangerForeground1, var(--color-md3-error))',
       ),
       '.cm-diagnostic-warning::before': maskIconStyle(

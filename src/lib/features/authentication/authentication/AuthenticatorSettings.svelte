@@ -1,15 +1,15 @@
 <script lang="ts">
-  import MdOutlinedField from '$lib/shared/ui/MdOutlinedField.svelte';
+  import MdOutlinedField from '#lib/shared/ui/MdOutlinedField.svelte';
   import { onMount, onDestroy } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import { setupTwoFactor, validateTwoFactor, cancelTwoFactorSetup, disableTwoFactor, getTwoFactorStatus, getManagedTwoFactorStatus, disableManagedTwoFactor, type TwoFactorSetup, type TwoFactorStatus } from '$lib/api';
-  import { authStore } from "$lib/features/authentication/auth-state.svelte.ts";
-  import { canReadAuthentication, canConfigureAuthentication } from '$lib/features/authentication/auth-permissions';
-  import { dialogStore } from '$lib/shared/ui/dialogs.svelte.ts';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
-  import DialogActionButton from '$lib/shared/ui/DialogActionButton.svelte';
-  import IconButton from '$lib/shared/ui/IconButton.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
+  import { setupTwoFactor, validateTwoFactor, cancelTwoFactorSetup, disableTwoFactor, getTwoFactorStatus, getManagedTwoFactorStatus, disableManagedTwoFactor, type TwoFactorSetup, type TwoFactorStatus } from '#lib/api.ts';
+  import { authStore } from "#lib/features/authentication/auth-state.svelte.ts";
+  import { canReadAuthentication, canConfigureAuthentication } from '#lib/features/authentication/auth-permissions.ts';
+  import { dialogStore } from '#lib/shared/ui/dialogs.svelte.ts';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
+  import DialogActionButton from '#lib/shared/ui/DialogActionButton.svelte';
+  import IconButton from '#lib/shared/ui/IconButton.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
 
   let { userId, busy = $bindable(false), disabled = false, beforeChange, onChanged }: {
     userId?: string; busy?: boolean; disabled?: boolean; beforeChange: () => Promise<boolean>; onChanged: () => Promise<void>;
@@ -118,7 +118,7 @@
   {#if error}<p role="alert" class="auth-error">{error}</p>{/if}
   {#if loading}<ProgressRing size={18} label={$t('common.loading')} />
   {:else if canRead && !status}
-    <div class="auth-row"><h3>{$t('authManagement.totpName')}</h3><IconButton icon="refresh" label={$t('common.refresh')} disabled={disabled || busy} onclick={refresh} /></div>
+    <div class="auth-row"><h3>{$t('authManagement.totpName')}</h3><IconButton icon="arrowClockwise" label={$t('common.refresh')} disabled={disabled || busy} onclick={refresh} /></div>
   {:else if canRead}
     <div class="auth-row"><span class="auth-state">{$t(status?.enabled ? 'common.enabled' : status?.configured ? 'authManagement.pendingTotp' : 'authManagement.notRegistered')}</span>{#if status?.enabled}<p>{$t('settings.twofa.backupCodesCount')}: {status.backup_codes_count}</p>{/if}</div>
     {#if managed}<p>{$t('authManagement.managedAuthenticator')}</p>{/if}

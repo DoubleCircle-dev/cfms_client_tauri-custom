@@ -4,8 +4,8 @@
   import { _ as t } from 'svelte-i18n';
   import FluentButton from './FluentButton.svelte';
   import Icon from './Icon.svelte';
-  import { portal } from '$lib/shared/actions/portal';
-  import { menuScale } from '$lib/shared/motion/transitions';
+  import { portal } from '#lib/shared/actions/portal.ts';
+  import { menuScale } from '#lib/shared/motion/transitions.ts';
   import './multi-select-filter.css';
 
   interface Props {
@@ -106,7 +106,7 @@
     type="button" class="filter-trigger" class:filter-trigger--active={count > 0}
     aria-label={labels.button} aria-haspopup="dialog" aria-expanded={open}
     aria-controls={`${instanceId}-panel`} {disabled} onclick={() => open ? closePanel() : openPanel()}>
-    <Icon name="filterList" size="18px" /><span>{labels.label}</span>
+    <Icon name="filter" size="18px" /><span>{labels.label}</span>
     {#if count > 0}<span class="filter-count" aria-hidden="true">{count}</span>{/if}
   </button>
   {#if open}
@@ -119,7 +119,7 @@
         <div><h3 id={`${instanceId}-title`}>{labels.title}</h3><p>{labels.help}</p></div>
         <FluentButton data-fluent-owner="shared-multi-select-filter" type="button"
           aria-label={$t('common.close')} onclick={() => closePanel()} appearance="subtle" class="filter-close" iconOnly>
-          <Icon name="close" size="17px" />
+          <Icon name="dismiss" size="17px" />
         </FluentButton>
       </header>
       {@render children()}

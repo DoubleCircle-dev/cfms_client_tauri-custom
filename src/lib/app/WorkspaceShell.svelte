@@ -1,50 +1,40 @@
 <script lang="ts">
-  import { canAccessAdministration } from '$lib/features/administration/permissions';
+  import { canAccessAdministration } from '#lib/features/administration/permissions.ts';
   import type { Snippet } from 'svelte';
   import { onMount, tick } from 'svelte';
-  import { page } from '$app/stores';
-  import FluentButton from "$lib/shared/ui/FluentButton.svelte";
+  import { page } from '$app/state';
+  import FluentButton from "#lib/shared/ui/FluentButton.svelte";
   import { goto } from '$app/navigation';
   import { _ as t } from 'svelte-i18n';
-  import { authStore } from "$lib/features/authentication/auth-state.svelte.ts";
-import { serverStateStore } from "$lib/features/connection/connection-state.svelte.ts";
-import { downloadStore } from "$lib/features/transfers/download-state.svelte.ts";
-import { uploadStore } from "$lib/features/transfers/upload-state.svelte.ts";
-import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-  import { appLockStore } from '$lib/features/settings/app-lock.svelte.ts';
-  import { canSetOwnAvatar } from '$lib/features/authentication/avatar-permissions';
-  import { clearAuthSession, disconnect, getDocument, loadUserPreference, setLockdown } from '$lib/api';
-  import { favoriteRecordsFromPreference, type FileRecord } from '$lib/features/files/file-preferences';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import AvatarPreview from '$lib/features/authentication/AvatarPreview.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
-  import LockdownControl from '$lib/features/authentication/LockdownControl.svelte';
-  import EscalationControl from '$lib/features/authentication/EscalationControl.svelte';
-  import EscalationCountdown from '$lib/features/authentication/EscalationCountdown.svelte';
-  import ShortcutKeys from '$lib/shared/ui/ShortcutKeys.svelte';
-  import UserAvatarPicker from '$lib/features/authentication/UserAvatarPicker.svelte';
-  import type { WorkspaceNavItem } from '$lib/features/files/explorer-types';
+  import { authStore } from "#lib/features/authentication/auth-state.svelte.ts";
+import { serverStateStore } from "#lib/features/connection/connection-state.svelte.ts";
+import { downloadStore } from "#lib/features/transfers/download-state.svelte.ts";
+import { uploadStore } from "#lib/features/transfers/upload-state.svelte.ts";
+import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+  import { appLockStore } from '#lib/features/settings/app-lock.svelte.ts';
+  import { canSetOwnAvatar } from '#lib/features/authentication/avatar-permissions.ts';
+  import { clearAuthSession, disconnect, getDocument, loadUserPreference, setLockdown } from '#lib/api.ts';
+  import { favoriteRecordsFromPreference, type FileRecord } from '#lib/features/files/file-preferences.ts';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import AvatarPreview from '#lib/features/authentication/AvatarPreview.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
+  import LockdownControl from '#lib/features/authentication/LockdownControl.svelte';
+  import EscalationControl from '#lib/features/authentication/EscalationControl.svelte';
+  import EscalationCountdown from '#lib/features/authentication/EscalationCountdown.svelte';
+  import ShortcutKeys from '#lib/shared/ui/ShortcutKeys.svelte';
+  import UserAvatarPicker from '#lib/features/authentication/UserAvatarPicker.svelte';
+  import ServerCertificateDialog from '#lib/features/connection/ServerCertificateDialog.svelte';
+  import type { WorkspaceNavItem } from '#lib/features/files/explorer-types.ts';
   import {
     focusRovingItem,
     KEYBOARD_HELP_SHORTCUTS,
     openKeyboardShortcutHelp,
     registerKeyboardCommands,
-  } from '$lib/shared/ui/keyboard';
-  import { supportsKeyboardShortcuts } from '$lib/shared/platform/platform';
-  import { shouldOfferConnectionReturn } from '$lib/app/public-utility-navigation';
-  import { transitionOutOfSession } from '$lib/app/session-exit';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
-  import { deniedDocuments } from '$lib/denied-documents.svelte';
-  import { fileUpdateTracker } from '$lib/file-update-tracker.svelte';
-  import { refreshFileAutoCheckState } from '$lib/file-auto-check-events';
-  import { extensionsStore } from '$lib/injection/modules/extensions/store.svelte';
-  import { isIconName } from '$lib/injection/icons';
-  import {
-    getCustomNavigationItems,
-    getCustomRouteTitle,
-    isCustomFeatureEnabled,
-    type CustomNavigationItem,
-  } from '$lib/injection/registry';
+  } from '#lib/shared/ui/keyboard.ts';
+  import { supportsKeyboardShortcuts } from '#lib/shared/platform/platform.ts';
+  import { shouldOfferConnectionReturn } from '#lib/app/public-utility-navigation.ts';
+  import { transitionOutOfSession } from '#lib/app/session-exit.ts';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
 
   let { children }: { children: Snippet } = $props();
 
@@ -54,6 +44,7 @@ import { notificationStore } from "$lib/shared/notifications/notifications.svelt
   let accountActionBusy = $state(false);
   let lockdownBusy = $state(false);
   let showAvatarPicker = $state(false);
+  let showServerCertificate = $state(false);
   let favorites = $state<FileRecord[]>([]);
   let favoritesLoading = $state(false);
   let loadedFavoriteScope = '';
@@ -65,6 +56,22 @@ import { notificationStore } from "$lib/shared/notifications/notifications.svelt
   const activeTaskCount = $derived(downloadStore.activeTasks.length + uploadStore.activeTasks.length);
   const accountDisplayName = $derived(
     authStore.displayName ?? authStore.username ?? $t('common.unknown'),
+  );
+  const connectedServerEndpoint = $derived(
+    (serverStateStore.remoteAddress ?? '').trim().replace(/^wss?:\/\//i, '').replace(/\/+$/, ''),
+  );
+  const connectedServerLabel = $derived(
+    serverStateStore.serverName?.trim() || connectedServerEndpoint || $t('common.unknown'),
+  );
+  const connectedServerTitle = $derived(
+    connectedServerEndpoint && connectedServerEndpoint !== connectedServerLabel
+      ? `${connectedServerLabel} (${connectedServerEndpoint})`
+      : connectedServerLabel,
+  );
+  const certificateActionTooltip = $derived(
+    connectedServerTitle
+      ? `${$t('settings.connection.serverCertificate.viewAction')} · ${connectedServerTitle}`
+      : $t('settings.connection.serverCertificate.viewAction'),
   );
   const isAdmin = $derived(canAccessAdministration(authStore.permissions));
   const canApplyLockdown = $derived(
@@ -88,11 +95,11 @@ import { notificationStore } from "$lib/shared/notifications/notifications.svelt
       && authStore.permissions.includes('view_schedules'),
   );
   const isSettingsRoute = $derived(
-    $page.url.pathname === '/home/settings' || $page.url.pathname.startsWith('/home/settings/'),
+    page.url.pathname === '/home/settings' || page.url.pathname.startsWith('/home/settings/'),
   );
   const showPublicUtilityClose = $derived(
     shouldOfferConnectionReturn(
-      $page.url.pathname,
+      page.url.pathname,
       serverStateStore.connected,
       authStore.isLoggedIn,
     ),
@@ -117,31 +124,19 @@ import { notificationStore } from "$lib/shared/notifications/notifications.svelt
   const primaryNavigation = $derived<WorkspaceNavItem[]>([
     { id: 'home', label: $t('nav.home'), href: '/home/overview', icon: 'home', exact: true },
     { id: 'files', label: $t('workspace.fileManagement'), href: '/home/files', icon: 'folder', exact: true },
-    { id: 'tasks', label: $t('workspace.transfers'), href: '/home/tasks', icon: 'tasks', badge: activeTaskCount, exact: true },
-    ...customNavigation.top,
-    ...(isCustomFeatureEnabled('extensions')
-      ? extensionsStore.enabledInstallations.flatMap((installation) =>
-          installation.manifest.entrypoints.navigation.map((entry) => ({
-            id: `extension:${installation.manifest.id}:${entry.id}`,
-            label: entry.label,
-            href: `/home/custom-extensions/view?extension=${encodeURIComponent(installation.manifest.id)}&page=${encodeURIComponent(entry.page)}`,
-            icon: isIconName(entry.icon) ? entry.icon : 'extensions',
-            exact: true,
-          })),
-        )
-      : []),
+    { id: 'tasks', label: $t('workspace.transfers'), href: '/home/tasks', icon: 'cloudSync', badge: activeTaskCount, exact: true },
   ]);
 
   const bottomNavigation = $derived<WorkspaceNavItem[]>([
     ...(canViewSchedules
-      ? [{ id: 'schedules', label: $t('workspace.schedules'), href: '/home/schedules', icon: 'schedules' as const, exact: true }]
+      ? [{ id: 'schedules', label: $t('workspace.schedules'), href: '/home/schedules', icon: 'calendarClock' as const, exact: true }]
       : []),
     ...(isAdmin
-      ? [{ id: 'manage', label: $t('workspace.administration'), href: '/home/manage', icon: 'adminPanelSettings' as const }]
+      ? [{ id: 'manage', label: $t('workspace.administration'), href: '/home/manage', icon: 'shieldSettings' as const }]
       : []),
     { id: 'settings', label: $t('workspace.settings'), href: '/home/settings', icon: 'settings' },
     ...(canViewDiagnostics
-      ? [{ id: 'diagnostics', label: $t('workspace.diagnostics'), href: '/home/diagnostics', icon: 'bugReport' as const, exact: true }]
+      ? [{ id: 'diagnostics', label: $t('workspace.diagnostics'), href: '/home/diagnostics', icon: 'bug' as const, exact: true }]
       : []),
     { id: 'about', label: $t('workspace.about'), href: '/home/about', icon: 'info' },
   ]);
@@ -150,7 +145,7 @@ import { notificationStore } from "$lib/shared/notifications/notifications.svelt
   );
 
   const currentTitle = $derived.by(() => {
-    const path = $page.url.pathname;
+    const path = page.url.pathname;
     if (path === '/home/overview') return $t('nav.home');
     if (path === '/home/files') return $t('workspace.fileManagement');
     if (path === '/home/tasks') return $t('workspace.transfers');
@@ -177,7 +172,7 @@ import { notificationStore } from "$lib/shared/notifications/notifications.svelt
 
   $effect(() => {
     const scope = `${serverStateStore.remoteAddress ?? ''}:${authStore.userId ?? ''}`;
-    const path = $page.url.pathname;
+    const path = page.url.pathname;
     drawerOpen = false;
     accountMenuOpen = false;
     if (!authStore.isLoggedIn || !authStore.username || scope === loadedFavoriteScope) return;
@@ -232,8 +227,8 @@ import { notificationStore } from "$lib/shared/notifications/notifications.svelt
   }
 
   function isActive(item: WorkspaceNavItem) {
-    const path = $page.url.pathname;
-    if (item.href.includes('?')) return `${path}${$page.url.search}` === item.href;
+    const path = page.url.pathname;
+    if (item.href.includes('?')) return `${path}${page.url.search}` === item.href;
     return item.exact ? path === item.href : path === item.href || path.startsWith(`${item.href}/`);
   }
 
@@ -258,7 +253,7 @@ import { notificationStore } from "$lib/shared/notifications/notifications.svelt
   async function openFavorite(record: FileRecord) {
     drawerOpen = false;
     if (record.type === 'directory') {
-      const reloadFilesView = $page.url.pathname === '/home/files';
+      const reloadFilesView = page.url.pathname === '/home/files';
       const params = new URLSearchParams({ folder: record.id, name: record.name });
       await goto(`/home/files?${params.toString()}`);
       if (reloadFilesView) routeReloadToken += 1;
@@ -298,6 +293,12 @@ import { notificationStore } from "$lib/shared/notifications/notifications.svelt
     closeAccountMenu();
     if (!canChangeOwnAvatar) return;
     showAvatarPicker = true;
+  }
+
+  function openServerCertificate() {
+    closeAccountMenu();
+    if (!serverStateStore.connected) return;
+    showServerCertificate = true;
   }
 
   function openAccountMenu(focusFirst = false) {
@@ -432,7 +433,7 @@ import { notificationStore } from "$lib/shared/notifications/notifications.svelt
         aria-expanded={drawerOpen}
         onclick={(event) => { event.stopPropagation(); drawerOpen = !drawerOpen; }}
       >
-        <Icon name="sidebarToggle" size="20px" />
+        <Icon name="panelLeft" size="20px" />
       </FluentButton>
 
       {#if isSettingsRoute}
@@ -493,62 +494,118 @@ import { notificationStore } from "$lib/shared/notifications/notifications.svelt
               <Icon name="warning" size="16px" />
             </span>
           {/if}
-          <Icon name="expandMore" size="16px" />
+          <Icon name="chevronDown" size="16px" />
         </button>
 
         {#if accountMenuOpen}
           <div class="explorer-account-menu cfms-acrylic-surface cfms-account-surface" role="menu" tabindex="-1" onkeydown={handleAccountMenuKeydown}>
-            <div class="explorer-account-summary" role="presentation">
-              {#if canChangeOwnAvatar}
-                <button
-                  data-menu-item
-                  type="button"
-                  class="explorer-account-avatar"
-                  role="menuitem"
-                  tabindex="-1"
-                  title={$t('avatar.change')}
-                  aria-label={$t('avatar.change')}
-                  onclick={openAvatarPicker}
-                >
-                  <AvatarPreview username={authStore.username ?? ''} avatarPath={authStore.avatarPath} size={42} />
-                  <span class="explorer-account-avatar-edit" aria-hidden="true">
-                    <Icon name="edit" size="11px" />
-                  </span>
-                </button>
-              {:else}
-                <div class="explorer-account-avatar" aria-hidden="true">
-                  <AvatarPreview username={authStore.username ?? ''} avatarPath={authStore.avatarPath} size={42} />
-                </div>
-              {/if}
-              <span class="explorer-account-identity">
-                <strong>{accountDisplayName}</strong>
-                <small>{authStore.username ?? $t('common.unknown')}</small>
-              </span>
-              {#if appLockStore.canLock}
-                <button
-                  data-menu-item
-                  class="explorer-account-lock"
-                  role="menuitem"
-                  tabindex="-1"
-                  title={$t('appLock.lockNow')}
-                  aria-label={$t('appLock.lockNow')}
-                  aria-keyshortcuts="Control+L Meta+L"
-                  onclick={lockApp}
-                >
-                  <Icon name="lock" size="18px" />
-                </button>
-              {/if}
+            <div class="explorer-account-body" role="presentation">
+              <div class="explorer-account-summary" role="presentation">
+                {#if canChangeOwnAvatar}
+                  <button
+                    data-menu-item
+                    type="button"
+                    class="explorer-account-avatar"
+                    role="menuitem"
+                    tabindex="-1"
+                    title={$t('avatar.change')}
+                    aria-label={$t('avatar.change')}
+                    onclick={openAvatarPicker}
+                  >
+                    <AvatarPreview username={authStore.username ?? ''} avatarPath={authStore.avatarPath} size={42} />
+                    <span class="explorer-account-avatar-edit" aria-hidden="true">
+                      <Icon name="edit" size="11px" />
+                    </span>
+                  </button>
+                {:else}
+                  <div class="explorer-account-avatar" aria-hidden="true">
+                    <AvatarPreview username={authStore.username ?? ''} avatarPath={authStore.avatarPath} size={42} />
+                  </div>
+                {/if}
+                <span class="explorer-account-identity">
+                  <strong>{accountDisplayName}</strong>
+                  <small>{authStore.username ?? $t('common.unknown')}</small>
+                </span>
+                {#if serverStateStore.connected || appLockStore.canLock}
+                  <div class="explorer-account-tools" role="presentation">
+                    {#if serverStateStore.connected}
+                      <button
+                        data-menu-item
+                        type="button"
+                        class="explorer-account-tool"
+                        role="menuitem"
+                        tabindex="-1"
+                        title={certificateActionTooltip}
+                        aria-label={$t('settings.connection.serverCertificate.viewAction')}
+                        onclick={openServerCertificate}
+                      >
+                        <Icon name="certificate" size="17px" />
+                        {#if serverStateStore.revocation?.state === 'unknown'}
+                          <span class="explorer-account-tool-badge" aria-hidden="true"></span>
+                        {/if}
+                      </button>
+                    {/if}
+                    {#if appLockStore.canLock}
+                      <button
+                        data-menu-item
+                        type="button"
+                        class="explorer-account-tool"
+                        role="menuitem"
+                        tabindex="-1"
+                        title={$t('appLock.lockNow')}
+                        aria-label={$t('appLock.lockNow')}
+                        aria-keyshortcuts="Control+L Meta+L"
+                        onclick={lockApp}
+                      >
+                        <Icon name="lockClosed" size="17px" />
+                      </button>
+                    {/if}
+                  </div>
+                {/if}
+              </div>
+
+              <button
+                data-menu-item
+                type="button"
+                class="explorer-account-primary"
+                role="menuitem"
+                tabindex="-1"
+                onclick={() => { closeAccountMenu(); void goto('/home/settings/account'); }}
+              >
+                <Icon name="contactCard" size="18px" />
+                <span class="explorer-account-primary__label">{$t('settings.account.title')}</span>
+                <span class="explorer-account-primary__arrow" aria-hidden="true">
+                  <Icon name="chevronRight" size="14px" />
+                </span>
+              </button>
             </div>
-            <span class="explorer-menu-separator"></span>
-            <button data-menu-item role="menuitem" tabindex="-1" onclick={() => { closeAccountMenu(); void goto('/home/settings/account'); }}>
-              <Icon name="contactCard" size="18px" /><span>{$t('settings.account.title')}</span>
-            </button>
-            <button data-menu-item role="menuitem" tabindex="-1" disabled={accountActionBusy} onclick={handleLogout}>
-              <Icon name="logout" size="18px" /><span>{$t('lockdown.logout')}</span>
-            </button>
-            <button data-menu-item role="menuitem" tabindex="-1" disabled={accountActionBusy} onclick={handleDisconnect}>
-              <Icon name="connect" size="18px" /><span>{$t('lockdown.disconnect')}</span>
-            </button>
+
+            <div class="explorer-account-footer" role="presentation">
+              <button
+                data-menu-item
+                type="button"
+                class="explorer-account-footer-action"
+                role="menuitem"
+                tabindex="-1"
+                disabled={accountActionBusy}
+                onclick={handleLogout}
+              >
+                <Icon name="arrowExit" size="16px" />
+                <span>{$t('lockdown.logout')}</span>
+              </button>
+              <button
+                data-menu-item
+                type="button"
+                class="explorer-account-footer-action"
+                role="menuitem"
+                tabindex="-1"
+                disabled={accountActionBusy}
+                onclick={handleDisconnect}
+              >
+                <Icon name="plugDisconnected" size="16px" />
+                <span>{$t('lockdown.disconnect')}</span>
+              </button>
+            </div>
           </div>
         {/if}
       </div>
@@ -564,7 +621,7 @@ import { notificationStore } from "$lib/shared/notifications/notifications.svelt
         aria-keyshortcuts="Escape"
         onclick={closePublicUtility}
       >
-        <Icon name="close" size="20px" />
+        <Icon name="dismiss" size="20px" />
       </FluentButton>
     {/if}
   </header>
@@ -656,6 +713,10 @@ import { notificationStore } from "$lib/shared/notifications/notifications.svelt
   <UserAvatarPicker onClose={() => (showAvatarPicker = false)} />
 {/if}
 
+{#if showServerCertificate}
+  <ServerCertificateDialog onClose={() => (showServerCertificate = false)} />
+{/if}
+
 <style>
   .explorer-shell {
     display: flex;
@@ -707,22 +768,31 @@ import { notificationStore } from "$lib/shared/notifications/notifications.svelt
   .explorer-account-trigger > strong { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.75rem; font-weight: 600; }
   .explorer-connection-dot { width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--explorer-danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--explorer-danger) 15%, transparent); }
   .explorer-connection-dot.connected { background: var(--explorer-success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--explorer-success) 15%, transparent); }
-  .explorer-account-menu { position: absolute; top: calc(100% + 0.45rem); right: 0; z-index: 80; display: grid; min-width: 220px; overflow: hidden; padding: 0.3rem; animation: menu-enter 120ms ease-out both; }
-  .explorer-account-menu button { display: flex; align-items: center; gap: 0.65rem; border-radius: var(--borderRadiusMedium); padding: 0.5rem 0.6rem; color: var(--explorer-text); font-size: 0.78rem; text-align: left; }
+  .explorer-account-menu { position: absolute; top: calc(100% + 0.45rem); right: 0; z-index: 80; display: grid; width: 268px; overflow: hidden; padding: 0; animation: menu-enter 120ms ease-out both; }
+  .explorer-account-menu button { display: flex; align-items: center; gap: 0.6rem; border-radius: var(--borderRadiusMedium); padding: 0.5rem 0.6rem; color: var(--explorer-text); font-size: 0.8rem; text-align: left; transition: background-color 110ms ease, color 110ms ease; }
   .explorer-account-menu button:hover:not(:disabled) { background: var(--explorer-surface-hover); }
   .explorer-account-menu button:disabled { opacity: 0.45; }
-  .explorer-account-summary { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 0.7rem; padding: 0.65rem; }
+  .explorer-account-body { display: grid; gap: 0.35rem; padding: 0.7rem 0.5rem 0.5rem; }
+  .explorer-account-summary { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 0.7rem; padding: 0.2rem 0.35rem 0.35rem; }
   .explorer-account-menu .explorer-account-avatar { position: relative; display: grid; width: 42px; height: 42px; place-items: center; overflow: visible; border-radius: 999px; padding: 0; transition: transform 140ms ease, box-shadow 140ms ease; }
   .explorer-account-menu button.explorer-account-avatar:hover { transform: scale(1.04); box-shadow: 0 0 0 3px color-mix(in srgb, var(--explorer-accent) 22%, transparent); }
   .explorer-account-avatar-edit { position: absolute; right: -2px; bottom: -2px; display: grid; width: 17px; height: 17px; place-items: center; border: 2px solid var(--explorer-surface-raised); border-radius: 999px; color: var(--colorNeutralForegroundOnBrand); background: var(--colorBrandBackground); }
   .explorer-account-avatar-edit:hover { background: var(--colorBrandBackgroundHover); }
   .explorer-account-avatar-edit:active { background: var(--colorBrandBackgroundPressed); }
-  .explorer-account-identity { display: grid; min-width: 0; }
+  .explorer-account-identity { display: grid; min-width: 0; gap: 1px; }
   .explorer-account-identity strong, .explorer-account-identity small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .explorer-account-identity strong { font-size: 0.82rem; font-weight: 650; }
-  .explorer-account-identity small { color: var(--explorer-text-muted); font-size: 0.7rem; }
-  .explorer-account-menu .explorer-account-lock { width: 34px; height: 34px; justify-content: center; padding: 0; border-radius: 999px; }
-  .explorer-menu-separator { height: 1px; margin: 0.25rem 0.35rem; background: var(--explorer-border); }
+  .explorer-account-identity strong { font-size: 0.85rem; font-weight: 600; line-height: 1.25; }
+  .explorer-account-identity small { color: var(--explorer-text-muted); font-size: 0.72rem; line-height: 1.3; }
+  .explorer-account-tools { display: inline-flex; align-items: center; gap: 2px; }
+  .explorer-account-menu .explorer-account-tool { position: relative; width: 32px; height: 32px; justify-content: center; padding: 0; border-radius: var(--borderRadiusMedium); color: var(--explorer-text-muted); }
+  .explorer-account-menu .explorer-account-tool:hover:not(:disabled) { color: var(--explorer-text); }
+  .explorer-account-tool-badge { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 999px; background: var(--colorStatusWarningForeground1); }
+  .explorer-account-menu .explorer-account-primary { width: 100%; padding: 0.5rem 0.65rem; }
+  .explorer-account-primary__label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .explorer-account-primary__arrow { display: inline-flex; flex: none; color: var(--explorer-text-muted); }
+  .explorer-account-footer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--colorNeutralStroke2); background: color-mix(in srgb, var(--colorNeutralBackground3) 55%, transparent); }
+  .explorer-account-menu .explorer-account-footer-action { min-height: 40px; justify-content: center; gap: 0.45rem; border-radius: 0; padding: 0.55rem 0.5rem; font-size: 0.78rem; white-space: nowrap; }
+  .explorer-account-menu .explorer-account-footer-action + .explorer-account-footer-action { border-inline-start: 1px solid var(--colorNeutralStroke2); }
   .explorer-workspace { position: relative; display: flex; flex: 1; min-height: 0; }
   .explorer-navigation { z-index: 35; display: flex; width: 244px; min-width: 244px; flex-direction: column; border-right: 1px solid var(--explorer-border); padding: 0.55rem; background: var(--explorer-surface); }
   :global(html[data-window-backdrop="mica"]) .explorer-topbar::before,
@@ -823,9 +893,11 @@ import { notificationStore } from "$lib/shared/notifications/notifications.svelt
     .explorer-account-trigger,
     .explorer-account-menu button,
     .explorer-topbar-actions :global(button) { min-height: 44px; min-width: 44px; }
+    .explorer-account-menu .explorer-account-tool { width: 44px; height: 44px; }
     .explorer-topbar :global(.explorer-mobile-menu) { min-width: 44px; min-height: 44px; }
   }
   @media (forced-colors: active) {
     .explorer-navigation { box-shadow: none; }
+    .explorer-account-footer { background: Canvas; }
   }
 </style>

@@ -2,12 +2,12 @@
   // Directory hierarchy, independent of the file manager's visit timeline.
 
   import { onMount, tick } from 'svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ContextMenu from '$lib/shared/ui/ContextMenu.svelte';
-  import type { ContextMenuItem } from '$lib/shared/ui/context-menu';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ContextMenu from '#lib/shared/ui/ContextMenu.svelte';
+  import type { ContextMenuItem } from '#lib/shared/ui/context-menu.ts';
   import { _ as t } from 'svelte-i18n';
-  import { ROOT_DIRECTORY_ID } from '$lib/features/files/file-browser';
-  import { focusRovingItem } from '$lib/shared/ui/keyboard';
+  import { ROOT_DIRECTORY_ID } from '#lib/features/files/file-browser.ts';
+  import { focusRovingItem } from '#lib/shared/ui/keyboard.ts';
 
   interface Props {
     segments: Array<{ label: string; path: string }>;
@@ -122,7 +122,7 @@
 
 {#snippet separator()}
   <span class="cfms-breadcrumb__separator" data-breadcrumb-separator aria-hidden="true">
-    <Icon name="breadcrumbSep" size="14px" />
+    <Icon name="chevronRight" size="14px" />
   </span>
 {/snippet}
 
@@ -167,7 +167,7 @@
         if (event.key === 'ArrowDown') { event.preventDefault(); openOverflow(); }
       }}
     >
-      <Icon name="more" size="16px" />
+      <Icon name="moreHorizontal" size="16px" />
     </button>
   {/if}
 
@@ -199,7 +199,7 @@
 {#if collapseOverflow}
   <div bind:this={measurement} class="cfms-breadcrumb-measure text-sm" aria-hidden="true" inert>
     <span class="cfms-breadcrumb__target cfms-breadcrumb__icon"><Icon name="home" size="16px" /></span>
-    <span class="cfms-breadcrumb__target cfms-breadcrumb__icon"><Icon name="more" size="16px" /></span>
+    <span class="cfms-breadcrumb__target cfms-breadcrumb__icon"><Icon name="moreHorizontal" size="16px" /></span>
     {@render separator()}
     {#each segments as seg, i}
       <span class={i === segments.length - 1 ? 'cfms-breadcrumb__current' : 'cfms-breadcrumb__target'}>{seg.label}</span>

@@ -1,6 +1,5 @@
-import { isCustomFeatureEnabled, mergeSettingsEntries } from '$lib/injection/registry';
-import { isMobilePlatform } from '$lib/shared/platform/platform';
-import type { SettingsEntry, SettingsGroupId } from './settings-entry';
+import type { IconName } from '#lib/shared/ui/icons.ts';
+import { isMobilePlatform } from '#lib/shared/platform/platform.ts';
 
 export type { SettingsEntry, SettingsGroupId, SettingsPlatformScope } from './settings-entry';
 
@@ -29,21 +28,21 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = mergeSettingsEntries([
   {
     labelKey: 'settings.language.title',
     descriptionKey: 'settings.language.description',
-    icon: 'language',
+    icon: 'localLanguageGlobe',
     href: '/home/settings/language',
     group: 'personalization',
   },
   {
     labelKey: 'settings.appearance.title',
     descriptionKey: 'settings.appearance.description',
-    icon: 'appearance',
+    icon: 'color',
     href: '/home/settings/appearance',
     group: 'personalization',
   },
   {
     labelKey: 'settings.behavior.title',
     descriptionKey: 'settings.behavior.description',
-    icon: 'touchApp',
+    icon: 'handDraw',
     href: '/home/settings/behavior',
     group: 'personalization',
     requiresAuth: true,
@@ -52,7 +51,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = mergeSettingsEntries([
   {
     labelKey: 'settings.connection.title',
     descriptionKey: 'settings.connection.description',
-    icon: 'connect',
+    icon: 'connected',
     href: '/home/settings/connection',
     group: 'accessSecurity',
     scopeKey: 'settings.overview.scope.device',
@@ -69,16 +68,24 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = mergeSettingsEntries([
   {
     labelKey: 'authManagement.title',
     descriptionKey: 'authManagement.description',
-    icon: 'passkey',
+    icon: 'key',
     href: '/home/settings/authentication',
     group: 'accessSecurity',
     scopeKey: 'settings.overview.scope.account',
     requiresAuth: true,
   },
   {
+    labelKey: 'settings.managedKeys.title',
+    descriptionKey: 'settings.managedKeys.description',
+    icon: 'vault',
+    href: '/home/settings/managed-keys',
+    group: 'accessSecurity',
+    scopeKey: 'settings.overview.scope.device',
+  },
+  {
     labelKey: 'settings.privacy.title',
     descriptionKey: 'settings.privacy.description',
-    icon: 'privacy',
+    icon: 'inprivateAccount',
     href: '/home/settings/privacy',
     group: 'accessSecurity',
     scopeKey: 'settings.overview.scope.accountDevice',
@@ -87,7 +94,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = mergeSettingsEntries([
   {
     labelKey: 'appLock.settings.title',
     descriptionKey: 'appLock.settings.description',
-    icon: 'lockPerson',
+    icon: 'personLock',
     href: '/home/settings/app-lock',
     group: 'accessSecurity',
     scopeKey: 'settings.overview.scope.accountDevice',
@@ -96,7 +103,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = mergeSettingsEntries([
   {
     labelKey: 'settings.storage.title',
     descriptionKey: 'settings.storage.description',
-    icon: 'storage',
+    icon: 'database',
     href: '/home/settings/storage',
     group: 'dataOperations',
     requiresAuth: true,
@@ -112,7 +119,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = mergeSettingsEntries([
   {
     labelKey: 'settings.tasks.title',
     descriptionKey: 'settings.tasks.description',
-    icon: 'tasks',
+    icon: 'cloudSync',
     href: '/home/settings/tasks',
     group: 'dataOperations',
     requiresAuth: true,
@@ -120,7 +127,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = mergeSettingsEntries([
   {
     labelKey: 'settings.localData.title',
     descriptionKey: 'settings.localData.description',
-    icon: 'backup',
+    icon: 'bookDatabase',
     href: '/home/settings/data',
     group: 'maintenance',
     tone: 'danger',
@@ -128,14 +135,14 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = mergeSettingsEntries([
   {
     labelKey: 'settings.updates.title',
     descriptionKey: 'settings.updates.description',
-    icon: 'browserUpdated',
+    icon: 'windowArrowUp',
     href: '/home/settings/updates',
     group: 'maintenance',
   },
   {
     labelKey: 'settings.githubApi.title',
     descriptionKey: 'settings.githubApi.description',
-    icon: 'api',
+    icon: 'dataPie',
     href: '/home/settings/github-api',
     group: 'maintenance',
     scopeKey: 'settings.overview.scope.device',

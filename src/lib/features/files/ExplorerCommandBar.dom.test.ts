@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import ExplorerCommandBar from '$lib/features/files/ExplorerCommandBar.svelte';
+import ExplorerCommandBar from '#lib/features/files/ExplorerCommandBar.svelte';
 
 afterEach(cleanup);
 
@@ -46,7 +46,7 @@ describe('ExplorerCommandBar', () => {
       props: {
         ariaLabel: 'File commands',
         actions: [
-          { id: 'create', label: 'Create folder', icon: 'createNewFolder', run: vi.fn() },
+          { id: 'create', label: 'Create folder', icon: 'folderAdd', run: vi.fn() },
           { id: 'details', label: 'Details', icon: 'info', compact: true, dividerBefore: true, run: vi.fn() },
         ],
       },
@@ -64,8 +64,8 @@ describe('ExplorerCommandBar', () => {
       props: {
         ariaLabel: 'File commands',
         actions: [
-          { id: 'create', label: 'Create folder', icon: 'createNewFolder', run: vi.fn() },
-          { id: 'upload', label: 'Upload file', icon: 'uploadFile', run: vi.fn() },
+          { id: 'create', label: 'Create folder', icon: 'folderAdd', run: vi.fn() },
+          { id: 'upload', label: 'Upload file', icon: 'documentArrowUp', run: vi.fn() },
         ],
       },
     });
@@ -77,5 +77,21 @@ describe('ExplorerCommandBar', () => {
 
     await fireEvent.wheel(toolbar, { deltaY: 64 });
     expect(toolbar.scrollLeft).toBe(64);
+  });
+
+  it('does not render a leading divider when preceding divider-separated actions are hidden', () => {
+    const { container } = render(ExplorerCommandBar, {
+      props: {
+        ariaLabel: 'File commands',
+        actions: [
+          { id: 'create', label: 'Create folder', icon: 'folderAdd', visible: false, run: vi.fn() },
+          { id: 'select', label: 'Select', icon: 'taskListSquareLtr', dividerBefore: true, run: vi.fn() },
+        ],
+      },
+    });
+
+    const toolbar = screen.getByRole('toolbar', { name: 'File commands' });
+    expect(toolbar.querySelector('.explorer-command-divider')).toBeNull();
+    expect(container.querySelector('.explorer-command-measure .explorer-command-divider')).toBeNull();
   });
 });

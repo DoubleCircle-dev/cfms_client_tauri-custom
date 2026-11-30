@@ -1,25 +1,30 @@
 <script lang="ts">
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import { onMount } from 'svelte';
   import { _ as t } from 'svelte-i18n';
   import {
     type ServerDirectoryEntry,
     type ServerObjectType,
-  } from '$lib/api';
+  } from '#lib/api.ts';
   import {
     excludedDirectorySet,
     formatDirectoryPath,
     normalizeDirectoryId,
     sameDirectoryId,
     type DirectoryBreadcrumbSegment,
-  } from '$lib/features/files/file-browser';
-  import { createDirectoryPickerState } from '$lib/features/files/directory-picker-state.svelte.ts';
-  import Breadcrumb from '$lib/features/files/Breadcrumb.svelte';
-  import DialogActionButton from '$lib/shared/ui/DialogActionButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ModalFrame from '$lib/shared/ui/ModalFrame.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
-  import VirtualList from '$lib/shared/ui/VirtualList.svelte';
+  } from '#lib/features/files/file-browser.ts';
+  import {
+    EFFECTIVE_OP,
+    hasAllEffectiveOps,
+    hasEffectiveOp,
+  } from '#lib/features/access/effective-permissions.ts';
+  import { createDirectoryPickerState } from '#lib/features/files/directory-picker-state.svelte.ts';
+  import Breadcrumb from '#lib/features/files/Breadcrumb.svelte';
+  import DialogActionButton from '#lib/shared/ui/DialogActionButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ModalFrame from '#lib/shared/ui/ModalFrame.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
+  import VirtualList from '#lib/shared/ui/VirtualList.svelte';
 
   type MoveTargetRow =
     | { kind: 'parent' }
@@ -33,6 +38,7 @@
     originalParentId = null,
     initialBreadcrumb = [],
     excludedDirectoryIds = [],
+    requiredDestinationMask,
     moving = false,
     onMove,
     onCancel,
@@ -44,6 +50,7 @@
     originalParentId?: string | null;
     initialBreadcrumb?: DirectoryBreadcrumbSegment[];
     excludedDirectoryIds?: string[];
+    requiredDestinationMask?: number;
     moving?: boolean;
     onMove: (targetFolderId: string | null) => void;
     onCancel: () => void;
@@ -63,7 +70,14 @@
       : $t('files.moveDocumentTitle', { values: { name: objectName } }),
   );
   const excludedIds = $derived(excludedDirectorySet(excludedDirectoryIds));
-  const visibleFolders = $derived(folders.filter((folder) => !excludedIds.has(folder.id)));
+  const visibleFolders = $derived(
+    folders.filter(
+      (folder) => !excludedIds.has(folder.id) && hasEffectiveOp(folder.effective_mask, EFFECTIVE_OP.LIST_DIRECTORY),
+    ),
+  );
+  const effectiveRequiredMask = $derived(
+    requiredDestinationMask ?? (objectType === 'directory' ? EFFECTIVE_OP.CREATE_DIRECTORY : EFFECTIVE_OP.CREATE_DOCUMENT),
+  );
   const currentPath = $derived(formatDirectoryPath(breadcrumb));
   const normalizedNavigationRootId = $derived(normalizeDirectoryId(navigationRootId));
   const parentTargetId = $derived.by<string | null | undefined>(() => {
@@ -92,7 +106,8 @@
     !moving
       && !loading
       && loadError === null
-      && !sameDirectoryId(currentFolderId, originalParentId),
+      && !sameDirectoryId(currentFolderId, originalParentId)
+      && hasAllEffectiveOps(picker.currentFolderEffectiveMask, effectiveRequiredMask),
   );
 
   onMount(() => {
@@ -172,7 +187,7 @@
             iconOnly
             aria-label={$t('common.refresh')}
           >
-            <Icon name="refresh" size="18px" />
+            <Icon name="arrowClockwise" size="18px" />
           </FluentButton>
         </div>
       </div>
@@ -187,7 +202,7 @@
       {:else if loadError}
         <div class="rounded-lg border border-md3-error/35 bg-md3-error-container/20 p-4">
           <div class="mb-3 flex items-start gap-2 text-sm text-md3-on-error-container">
-            <span class="cfms-icon-text__icon"><Icon name="warningAmber" size="18px" /></span>
+            <span class="cfms-icon-text__icon"><Icon name="warning" size="18px" /></span>
             <p class="min-w-0 break-words">{loadError}</p>
           </div>
           <div class="flex flex-wrap gap-2">
@@ -198,7 +213,7 @@
               tone="danger"
               class="rounded bg-md3-error-container px-3 py-1.5 text-xs font-medium text-md3-on-error-container transition-all "
             >
-              <Icon name="refresh" size="16px" />
+              <Icon name="arrowClockwise" size="16px" />
               {$t('common.refresh')}
             </FluentButton>
             <FluentButton data-fluent-owner="lib-components-move-target-dialog"
@@ -233,7 +248,7 @@
                   class={"grid w-full grid-cols-[auto_1fr] items-center gap-3 border-b border-md3-outline/50 px-4 py-3 text-left transition-colors hover:bg-md3-primary-container/20 disabled:cursor-not-allowed disabled:opacity-50" + ((index === targetRows.length - 1) ? " border-b-0" : '')}
                 >
                   <span class="text-md3-primary-emphasis">
-                    <Icon name="arrowUpward" size="20px" />
+                    <Icon name="arrowUp" size="20px" />
                   </span>
                   <span class="min-w-0 truncate text-sm font-medium text-md3-primary-emphasis">
                     {$t('files.parentDirectory')}
@@ -283,7 +298,7 @@
         {#if moving}
           <ProgressRing size={16} strokeWidth={2.4} label={$t('common.loadingEllipsis')} />
         {:else}
-          <Icon name="driveFileMove" size="16px" />
+          <Icon name="folderArrowRight" size="16px" />
         {/if}
         {$t('files.moveHere')}
       </DialogActionButton>
