@@ -281,7 +281,7 @@ function createDownloadRunner(): DownloadRunner {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         await throttle();
-        return await getDocument(docId, path);
+        return await getDocument(docId, path, undefined, true);
       } catch (err) {
         const msg = String(err);
         if (msg.includes('429') && attempt === 0) {

@@ -109,15 +109,18 @@ export interface QueuedDocumentDownload {
  * backend has no "already have it" or "don't overwrite" mode. Callers that want
  * to avoid replacing an up-to-date local copy must compare the digests first —
  * see `readLocalDocumentState` in `$lib/sync-all.svelte`.
+ * Set `relativePath` when filename contains a download-root-relative path.
  */
 export async function getDocument(
   documentId: string,
   filename: string,
   batch?: DownloadBatchMetadata,
+  relativePath = false,
 ): Promise<QueuedDocumentDownload> {
   return invoke("get_document", {
     documentId,
     filename,
+    relativePath,
     batchId: batch?.batchId ?? null,
     batchName: batch?.batchName ?? null,
     batchRootId: batch?.batchRootId ?? null,

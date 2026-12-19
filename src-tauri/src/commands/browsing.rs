@@ -165,6 +165,7 @@ pub async fn get_document(
     batch_root_id: Option<String>,
     batch_created_at: Option<i64>,
     batch_estimated_total: Option<u32>,
+    relative_path: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     let batch = DownloadBatchMeta {
         batch_id: non_empty_optional(batch_id),
@@ -173,7 +174,15 @@ pub async fn get_document(
         batch_created_at,
         batch_estimated_total,
     };
-    enqueue_document_download(&app_handle, &state, &document_id, &filename, batch).await
+    enqueue_document_download(
+        &app_handle,
+        &state,
+        &document_id,
+        &filename,
+        batch,
+        relative_path.unwrap_or(false),
+    )
+    .await
 }
 
 #[derive(Debug, Clone, Default)]
@@ -191,10 +200,10 @@ pub(crate) async fn enqueue_document_download(
     document_id: &str,
     filename: &str,
     batch: DownloadBatchMeta,
+    relative_path: bool,
 ) -> Result<serde_json::Value, String> {
     let download_root = resolve_download_root(app_handle, state).await?;
-    let file_path =
-        cfms_service::files::download_paths::prepare_named_file(&download_root, filename)?;
+    let file_path = prepare_document_download_path(&download_root, filename, relative_path)?;
     let identity = cfms_service::rpc::SessionIdentity::capture(&state.inner).await?;
     let raw = cfms_service::rpc::action_once(
         &state.inner,
@@ -224,6 +233,37 @@ pub(crate) async fn enqueue_document_download(
         "filename": display_filename,
         "file_path": task.file_path,
     }))
+}
+
+fn prepare_document_download_path(
+    root: &std::path::Path,
+    filename: &str,
+    relative_path: bool,
+) -> Result<std::path::PathBuf, String> {
+    if relative_path {
+        cfms_service::files::download_paths::prepare_file(root, filename)
+    } else {
+        cfms_service::files::download_paths::prepare_named_file(root, filename)
+    }
+}
+
+#[cfg(test)]
+mod download_path_tests {
+    use super::prepare_document_download_path;
+
+    #[test]
+    fn relative_download_keeps_directories_and_rejects_escape() {
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path().canonicalize().unwrap();
+        let path = prepare_document_download_path(root.path(), "回响/index.png", true).unwrap();
+        assert_eq!(path, base.join("回响").join("index.png"));
+        assert!(path.parent().unwrap().is_dir());
+        assert!(prepare_document_download_path(root.path(), "../index.png", true).is_err());
+        assert_eq!(
+            prepare_document_download_path(root.path(), "回响/index.png", false).unwrap(),
+            base.join("回响 index.png")
+        );
+    }
 }
 
 /// Create a subdirectory under the local download root.

@@ -4,6 +4,17 @@ This file is the product changelog shown inside the app. Keep entries newest fir
 
 ---
 
+## v0.63.1-custom-0.2
+**Released on:** 2026-12-19
+
+**Title:** File sync path fix
+<!-- channel: alpha -->
+
+### Fixed
+- Preserve folder paths when syncing files and downloading files before opening them.
+
+---
+
 ## v0.63.1-custom-0.1
 **Title:** Upstream 0.63.1 with Custom features
 <!-- channel: alpha -->

@@ -239,14 +239,14 @@ describe('syncFiles (cached queue)', () => {
   it('fetches exactly the queued documents, into their recorded download paths', async () => {
     const result = await syncFiles({
       queue: [
-        { docId: 'd1', path: 'a/b.txt', sha256: 'S1' },
+        { docId: 'd1', path: '回响/index.png', sha256: 'S1' },
         { docId: 'd2', path: 'c.md', sha256: 'S2' },
       ],
     });
 
     expect(files.getDocument).toHaveBeenCalledTimes(2);
-    expect(files.getDocument).toHaveBeenCalledWith('d1', 'a/b.txt');
-    expect(files.getDocument).toHaveBeenCalledWith('d2', 'c.md');
+    expect(files.getDocument).toHaveBeenCalledWith('d1', '回响/index.png', undefined, true);
+    expect(files.getDocument).toHaveBeenCalledWith('d2', 'c.md', undefined, true);
     expect(result.queued).toBe(2);
     expect(result.changed).toBe(true);
   });
@@ -294,7 +294,7 @@ describe('syncFiles (cached queue)', () => {
 
     expect(files.moveDownloadFile).toHaveBeenCalledWith('a.txt', expect.stringMatching(/^a\.txt\+\d{8}-\d{6}\.bak$/));
     // Renamed away, so the download writes a new file rather than overwriting.
-    expect(files.getDocument).toHaveBeenCalledWith('d1', 'a.txt');
+    expect(files.getDocument).toHaveBeenCalledWith('d1', 'a.txt', undefined, true);
   });
 
   it('honours the configured strategy while git tracking is on', async () => {
@@ -323,7 +323,7 @@ describe('syncFiles (cached queue)', () => {
     });
 
     expect(files.getDocument).toHaveBeenCalledTimes(1);
-    expect(files.getDocument).toHaveBeenCalledWith('fresh', 'fresh.txt');
+    expect(files.getDocument).toHaveBeenCalledWith('fresh', 'fresh.txt', undefined, true);
     expect(result.skipped).toBe(1);
     expect(result.queued).toBe(1);
   });
@@ -411,7 +411,7 @@ describe('syncFiles (cached queue)', () => {
     // The file answered "overwrite" is replaced in place, with no backup.
     expect(files.moveDownloadFile).not.toHaveBeenCalled();
     expect(files.getDocument).toHaveBeenCalledTimes(1);
-    expect(files.getDocument).toHaveBeenCalledWith('d1', 'a.txt');
+    expect(files.getDocument).toHaveBeenCalledWith('d1', 'a.txt', undefined, true);
     expect(result.cancelled).toBe(false);
     expect(result.updated).toBe(1);
     expect(result.skipped).toBe(1);
@@ -539,7 +539,7 @@ describe('syncFiles (full server walk)', () => {
 
     await syncFiles({ overwriteStrategy: 'force_overwrite' });
 
-    expect(files.getDocument).toHaveBeenCalledWith('d1', 'report.txt');
+    expect(files.getDocument).toHaveBeenCalledWith('d1', 'report.txt', undefined, true);
     expect(deniedDocuments.isDenied('d1')).toBe(false);
   });
 
@@ -579,7 +579,7 @@ describe('syncFiles (full server walk)', () => {
 
     expect(files.deleteDownloadFile).not.toHaveBeenCalled();
     expect(files.moveDownloadFile).not.toHaveBeenCalled();
-    expect(files.getDocument).toHaveBeenCalledWith('file.txt', 'new-name/file.txt');
+    expect(files.getDocument).toHaveBeenCalledWith('file.txt', 'new-name/file.txt', undefined, true);
     expect(result.deleted).toBe(0);
     expect(result.moved).toBe(0);
     expect(result.queued).toBe(1);
@@ -679,7 +679,7 @@ describe('syncFiles (full server walk)', () => {
     await syncFiles({ overwriteStrategy: 'force_overwrite' });
 
     expect(files.deleteDownloadFile).toHaveBeenCalledWith(markerPath);
-    expect(files.getDocument).toHaveBeenCalledWith('readme.txt', 'archive/readme.txt');
+    expect(files.getDocument).toHaveBeenCalledWith('readme.txt', 'archive/readme.txt', undefined, true);
   });
 
   it('deletes the marker through the normal deletion flow when its folder is gone', async () => {
@@ -737,7 +737,7 @@ describe('syncFiles (full server walk)', () => {
 
     const result = await syncFiles({ overwriteStrategy: 'force_overwrite' });
 
-    expect(files.getDocument).toHaveBeenCalledWith('a.txt', 'a.txt');
+    expect(files.getDocument).toHaveBeenCalledWith('a.txt', 'a.txt', undefined, true);
     expect(result.updated).toBe(1);
     expect(result.changed).toBe(true);
   });

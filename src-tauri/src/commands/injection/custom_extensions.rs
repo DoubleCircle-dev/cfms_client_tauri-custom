@@ -550,6 +550,7 @@ pub async fn execute_extension_host_call(
                 None,
                 None,
                 None,
+                None,
             )
             .await
         }

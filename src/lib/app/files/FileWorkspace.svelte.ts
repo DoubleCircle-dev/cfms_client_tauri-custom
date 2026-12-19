@@ -1793,7 +1793,7 @@ export function createFileWorkspace() {
           state?.existsLocally ? 'files.downloadingBeforeOpenDiffer' : 'files.downloadingBeforeOpenMissing',
           { values: { name: doc.title } },
         );
-        taskId = (await getDocument(doc.id, path)).task_id;
+        taskId = (await getDocument(doc.id, path, undefined, true)).task_id;
       }
       if (taskId) {
         openingInProgress = new Map(openingInProgress).set(doc.id, taskId);

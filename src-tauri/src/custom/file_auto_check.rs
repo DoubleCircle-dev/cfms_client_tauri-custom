@@ -975,6 +975,7 @@ async fn apply_downloads(
                 &item.id,
                 &item.path,
                 crate::commands::browsing::DownloadBatchMeta::default(),
+                true,
             )
             .await
         };
