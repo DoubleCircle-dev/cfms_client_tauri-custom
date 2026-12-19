@@ -43,7 +43,11 @@ describe('ChangelogPanel', () => {
     const groupHeadings = [...container.querySelectorAll<HTMLElement>('.group-heading')];
     expect(groupHeadings.length).toBeGreaterThan(0);
     expect(groupHeadings.every((heading) => heading.tagName === 'H4')).toBe(true);
-    expect(groupHeadings.some((heading) => heading.dataset.category === 'added')).toBe(true);
+    expect(
+      groupHeadings.every((heading) =>
+        ['added', 'improved', 'fixed', 'changed'].includes(heading.dataset.category ?? ''),
+      ),
+    ).toBe(true);
     expect(container.querySelector('.markdown-view h3')).toBeNull();
   });
 
