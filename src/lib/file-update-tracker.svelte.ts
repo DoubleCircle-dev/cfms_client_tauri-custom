@@ -12,14 +12,12 @@ import { getSetting, setSetting } from '#lib/api/settings.ts';
 import { isDocumentAccessDenied } from '#lib/api/server-errors.ts';
 import { browserPreviewMode, isTauriRuntime } from '#lib/tauri-runtime.ts';
 import { rebaseFileAutoCheckSchedule, type ExtensionCheckHistoryRecord, type FileAutoCheckReport } from '#lib/file-auto-check.ts';
-import { deniedDocuments } from '#lib/denied-documents.svelte.ts';
 import {
   DENIED_FOLDER_MARKER_FILENAME,
   EMPTY_FOLDER_MARKER_FILENAME,
   FOLDER_HOLDUP_MARKER_FILENAME,
   commitPendingFolderHistoryChanges,
   ensureDownloadFolderPlaceholder,
-  ensureDownloadPlaceholder,
   makeDownloadPath,
   recordFolderHistoryMarker,
   readLocalDocumentStates,
@@ -497,60 +495,13 @@ class FileUpdateTracker {
       try {
         for (const state of await readLocalDocumentStates(resp.documents, pathParts)) {
           const path = makeDownloadPath([...pathParts, state.doc.title]);
-          const itemId = `document:${state.doc.id}`;
-          const previous = this.knownAccessState(itemId);
-          // Asking costs one metadata round trip and answers with the same
-          // access rule that would block the download, so a refused document is
-          // never offered as an update — not even the first time it is seen.
-          // The answer is re-taken on every check, so restored access is picked
-          // up on its own; nothing is excluded for good. This is cheaper than
-          // the download it replaces, so it needs no pacing of its own: the
-          // per-directory delay already paced the walk.
-          const access = await deniedDocuments.probeDocumentAccessState(state.doc.id);
-          if (access !== 'denied') {
-            if (access === 'accessible') {
-              deniedDocuments.clear(state.doc.id);
-              this.setKnownAccessState(itemId, {
-                status: 'accessible',
-                title: state.doc.title,
-                path,
-              });
-              if (previous?.status === 'denied') {
-                record(itemId, state.doc.title, path, 'access_restored');
-              }
-            }
-            if (state.isCurrent) continue;
-            outdated.push(state.doc);
-            if (previous?.status !== 'denied') {
-              record(
-                state.doc.id,
-                state.doc.title,
-                path,
-                access === 'unknown'
-                  ? 'unverifiable'
-                  : state.mismatched ? 'modified' : state.existsLocally ? 'unverifiable' : 'added',
-              );
-            }
-            continue;
-          }
-          deniedDocuments.mark({ docId: state.doc.id, path });
-          this.setKnownAccessState(itemId, {
-            status: 'denied',
-            title: state.doc.title,
-            path,
-          });
-          // A refused document still has a place in the local tree: the same
-          // name, kept as a stand-in, so the folder mirrors the server and the
-          // user can see what they are missing. The write happens here because
-          // this is where the refusal is discovered — such a document is never
-          // queued for download, so no later step could create it.
-          if (!state.existsLocally) await ensureDownloadPlaceholder(path);
-          denied.push(state.doc);
+          if (state.isCurrent) continue;
+          outdated.push(state.doc);
           record(
-            previous?.status === 'accessible' ? itemId : state.doc.id,
+            state.doc.id,
             state.doc.title,
             path,
-            previous?.status === 'accessible' ? 'access_revoked' : 'denied',
+            state.mismatched ? 'modified' : state.existsLocally ? 'unverifiable' : 'added',
           );
         }
       } catch (err) {

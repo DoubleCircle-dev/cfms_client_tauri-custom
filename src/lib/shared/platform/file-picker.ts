@@ -1,6 +1,7 @@
 import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
 import { isPickerCancel } from '#lib/shared/format/values.ts';
 import { open } from '#lib/shared/platform/native-dialog.ts';
+import { platform } from '#lib/shared/platform/native-os.ts';
 import { isMobilePlatform } from '#lib/shared/platform/platform.ts';
 
 export interface FilePickerFilter {
@@ -20,7 +21,7 @@ export interface FilePickerOptions {
  */
 export function supportsDesktopFilePicker(): boolean {
   try {
-    return !isMobilePlatform();
+    return !isMobilePlatform(platform());
   } catch {
     return false;
   }

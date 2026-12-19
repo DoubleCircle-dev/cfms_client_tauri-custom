@@ -4,20 +4,8 @@
 // revision — while its bytes are blocked by an access rule. The sync mirrors
 // such a document as a same-named placeholder inside the download root.
 //
-// Without remembering *why* that placeholder is there, every later check
-// compares an empty stand-in against a real server revision, calls it outdated,
-// and offers an update that can only ever fail the same way again. The record
-// below is what stops that loop; the retry that would end it happens in the
-// sync, which still attempts every recorded document once per run so a
-// permission granted in the meantime is picked up on its own.
-//
-// The record is scoped to the signed-in account, exactly like the check
-// history: a denial belongs to one user on one server. It is never permanent —
-// every check re-tests it — because the only thing that is really permanent is
-// that access rules can change at any time.
-
-import { getDocumentInfo } from '#lib/api/files.ts';
-import { isDocumentAccessDenied } from '#lib/api/server-errors.ts';
+// Records are scoped to the signed-in account and cleared after a successful
+// download request. Metadata access does not prove content access.
 
 const KEY_PREFIX = 'cfms:denied-documents:v1';
 
@@ -73,7 +61,7 @@ class DeniedDocumentStore {
     if (next) this.restore(next);
   }
 
-  /** Remember that `doc` could not be fetched, so the check stops offering it. */
+  /** Remember that a download request for `doc` was refused. */
   mark(doc: DeniedDocument) {
     if (!doc.docId || !doc.path) return;
     const records = new Map(this.records);
@@ -89,33 +77,6 @@ class DeniedDocumentStore {
     records.delete(docId);
     this.replaceWith([...records.values()]);
     this.persist();
-  }
-
-  /**
-   * Ask the server whether this document can be read at all.
-   *
-   * `get_document_info` applies the very same `check_access_requirements` rule
-   * that blocks the download, but answers with metadata instead of a file — no
-   * transfer task, no bytes. That is what lets a check tell a refused document
-   * apart from an update that merely has not been fetched yet, on its first
-   * try rather than after a failed download.
-   *
-   * Anything that is not a document-level refusal counts as reachable: a rate
-   * limit or a dropped connection says nothing about this document, and hiding
-   * a real update behind one would be worse than reporting it.
-   */
-  async probeDocumentAccess(docId: string): Promise<boolean> {
-    return (await this.probeDocumentAccessState(docId)) !== 'denied';
-  }
-
-  /** Distinguish a confirmed access result from a transient probe failure. */
-  async probeDocumentAccessState(docId: string): Promise<'accessible' | 'denied' | 'unknown'> {
-    try {
-      await getDocumentInfo(docId);
-      return 'accessible';
-    } catch (err) {
-      return isDocumentAccessDenied(err) ? 'denied' : 'unknown';
-    }
   }
 
   /** Forget every record, e.g. after a sign-out. */

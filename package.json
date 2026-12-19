@@ -1,6 +1,6 @@
 {
   "name": "cfms-client-tauri",
-  "version": "0.63.0-custom-0.1",
+  "version": "0.63.1-custom-0.1",
   "packageManager": "pnpm@12.19.0",
   "description": "",
   "type": "module",

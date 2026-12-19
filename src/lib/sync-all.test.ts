@@ -336,7 +336,7 @@ describe('syncFiles (cached queue)', () => {
     expect(files.createDownloadPlaceholder).toHaveBeenCalledWith('secret.txt');
   });
 
-  it('records a denied document so the check stops offering it', async () => {
+  it('records a denied download', async () => {
     deniedDocuments.clearAll();
     files.getDocument.mockRejectedValue('Server returned 403: access denied');
 
@@ -359,9 +359,6 @@ describe('syncFiles (cached queue)', () => {
   });
 
   it('does nothing at all for an empty queue', async () => {
-    // Recovery from a refusal is the check's job, not the sync's: the sync has
-    // no way to know whether the permission changed, and guessing would turn an
-    // every-run retry into a background download nobody asked for.
     deniedDocuments.clearAll();
     deniedDocuments.mark({ docId: 'd1', path: 'secret.txt' });
 
@@ -534,6 +531,17 @@ describe('syncFiles (full server walk)', () => {
     files.computeLocalSha256.mockResolvedValue(local);
     files.listDownloadFiles.mockResolvedValue(Object.keys(local));
   }
+
+  it('retries a previously denied document found in a directory listing', async () => {
+    deniedDocuments.clearAll();
+    deniedDocuments.mark({ docId: 'd1', path: 'report.txt' });
+    serve([doc('report.txt', 'NEW', 'd1')], {});
+
+    await syncFiles({ overwriteStrategy: 'force_overwrite' });
+
+    expect(files.getDocument).toHaveBeenCalledWith('d1', 'report.txt');
+    expect(deniedDocuments.isDenied('d1')).toBe(false);
+  });
 
   it('leaves a placeholder inside an empty server folder', async () => {
     files.listDownloadFiles.mockResolvedValue([]);

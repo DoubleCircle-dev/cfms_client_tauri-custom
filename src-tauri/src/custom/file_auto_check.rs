@@ -7,7 +7,7 @@
 //! the feature independent of the Webview: the process keeps its service lock on
 //! Android for as long as [`crate::custom::mobile_keepalive`] holds the foreground
 //! service, and the walk talks to the server through the same
-//! `list_directory` / `get_document_info` / `get_document` backend paths the
+//! `list_directory` / `get_document` backend paths the
 //! interactive UI uses.
 //!
 //! # Division of labour with the frontend
@@ -726,22 +726,6 @@ async fn perform_check(
                 continue;
             }
 
-            // A refused document is not an update: report it as denied instead of
-            // offering the user a download that will fail. The answer is taken
-            // fresh every time, so restored access is picked up on its own.
-            if let Err(error) = probe_document_access(app, &document.id).await {
-                if is_document_access_denied(&error) {
-                    report.denied += 1;
-                    report.denied_items.push(FileAutoCheckDeniedItem {
-                        id: document.id.clone(),
-                        title: document.title.clone(),
-                        path,
-                    });
-                    continue;
-                }
-                tracing::debug!("Access probe for {} failed: {error}", document.title);
-            }
-
             report.items.push(FileAutoCheckItem {
                 id: document.id.clone(),
                 title: document.title.clone(),
@@ -954,18 +938,6 @@ fn delete_stale_files(download_root: &Path, paths: &[String]) -> Result<u32, Str
 /// Pacing pause between directory listings.
 async fn sleep_between_listings() {
     tokio::time::sleep(Duration::from_millis(DIRECTORY_DELAY_MS)).await;
-}
-
-/// Ask the server whether one document is readable, without downloading it.
-async fn probe_document_access(app: &AppHandle, document_id: &str) -> Result<(), String> {
-    let state = app.state::<AppHandleState>();
-    crate::commands::server_action_json(
-        &state,
-        "get_document_info",
-        serde_json::json!({ "document_id": document_id }),
-    )
-    .await
-    .map(|_| ())
 }
 
 /// Queue the downloads a check found, honouring the configured overwrite

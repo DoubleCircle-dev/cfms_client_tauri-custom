@@ -1,8 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-const files = vi.hoisted(() => ({ getDocumentInfo: vi.fn() }));
-vi.mock('#lib/api/files.ts', () => files);
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { deniedDocuments } from './denied-documents.svelte';
 
@@ -19,7 +16,6 @@ beforeEach(() => {
   deniedDocuments.useAccountScope(scopeFor('reset', 'reset'));
   deniedDocuments.clearAll();
   window.localStorage.clear();
-  files.getDocumentInfo.mockReset();
 });
 
 describe('denied documents', () => {
@@ -42,36 +38,6 @@ describe('denied documents', () => {
 
     deniedDocuments.useAccountScope(scopeFor('wss://a', 'alice'));
     expect(deniedDocuments.isDenied('d1')).toBe(true);
-  });
-
-  it('answers yes for a readable document and no only for a refusal', async () => {
-    files.getDocumentInfo.mockResolvedValueOnce(null);
-    await expect(deniedDocuments.probeDocumentAccess('open')).resolves.toBe(true);
-
-    files.getDocumentInfo.mockRejectedValueOnce(new Error('Server returned 403: access denied'));
-    await expect(deniedDocuments.probeDocumentAccess('closed')).resolves.toBe(false);
-  });
-
-  it('does not read a network failure as a refusal', async () => {
-    // The document may be perfectly readable — the answer just never arrived.
-    // Treating this as denied would hide a real update until the next check.
-    files.getDocumentInfo.mockRejectedValueOnce(new Error('WebSocket closed unexpectedly'));
-    await expect(deniedDocuments.probeDocumentAccess('unknown')).resolves.toBe(true);
-  });
-
-  it('does not read a throttled or overloaded server as a refusal', async () => {
-    files.getDocumentInfo.mockRejectedValueOnce(new Error('Server returned 429: too many requests'));
-    await expect(deniedDocuments.probeDocumentAccess('busy')).resolves.toBe(true);
-  });
-
-  it('probes the document itself, not its metadata rules', async () => {
-    // Access rules live behind their own permission, so a user without it would
-    // have every document look refused.
-    files.getDocumentInfo.mockResolvedValue(null);
-
-    await deniedDocuments.probeDocumentAccess('d1');
-
-    expect(files.getDocumentInfo).toHaveBeenCalledWith('d1');
   });
 
   it('forgets a record when the document is fetchable again', () => {

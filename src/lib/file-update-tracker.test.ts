@@ -11,8 +11,7 @@ const sharedSettings = vi.hoisted(() => ({
   get: vi.fn(),
   set: vi.fn(),
 }));
-// The tracker reaches out for the local comparison and, once per candidate, for
-// the permission test that decides whether it is worth offering at all.
+// The tracker compares directory entries against local files.
 vi.mock('#lib/api/files.ts', () => files);
 vi.mock('#lib/api/settings.ts', () => ({
   getSetting: sharedSettings.get,
@@ -333,31 +332,19 @@ describe('what a check reports', () => {
     expect(result.deletions).toEqual([]);
   });
 
-  it('counts an undownloadable document separately from the updates', async () => {
-    // The whole point: a file the server refuses is not something the user can
-    // confirm, so leaving it in "needs update" left one phantom entry forever.
-    // Nothing is recorded yet — the very first check has to get this right.
+  it('finds updates from the listing without probing document metadata', async () => {
     const listFn = serve([
       { id: 'fresh', title: 'fresh.txt', state: {} },
-      { id: 'locked', title: 'locked.txt', state: {} },
+      { id: 'old', title: 'old.txt', state: { existsLocally: true, mismatched: true } },
     ]);
-    files.getDocumentInfo.mockImplementation(async (docId: string) => {
-      if (docId === 'locked') throw new Error('Server returned 403: access denied');
-      return null;
-    });
+    files.getDocumentInfo.mockRejectedValue(new Error('Server returned 403: access denied'));
 
     const result = await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
 
-    expect(result.outdated).toBe(1);
-    expect(result.denied).toBe(1);
-    expect(deniedDocuments.isDenied('locked')).toBe(true);
-    expect(fileUpdateTracker.checkHistory.at(-1)).toMatchObject({ changed: 1, denied: 1 });
-    expect(fileUpdateTracker.checkHistory.at(-1)?.items).toContainEqual(
-      expect.objectContaining({ id: 'locked', kind: 'denied' }),
-    );
-    // The stand-in is what the user sees in place of the file they cannot have,
-    // and since the check never queues it, the check has to write it.
-    expect(placeholders.ensureDownloadPlaceholder).toHaveBeenCalledWith('locked.txt');
+    expect(result).toMatchObject({ outdated: 2, denied: 0 });
+    expect(files.getDocumentInfo).not.toHaveBeenCalled();
+    expect(fileUpdateTracker.checkHistory.at(-1)).toMatchObject({ changed: 2, denied: 0 });
+    expect(placeholders.ensureDownloadPlaceholder).not.toHaveBeenCalled();
   });
 
   it('leaves the local tree alone for a document it can read', async () => {
@@ -366,75 +353,6 @@ describe('what a check reports', () => {
     await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
 
     expect(placeholders.ensureDownloadPlaceholder).not.toHaveBeenCalled();
-  });
-
-  it('records access revocation and restoration for a current local document', async () => {
-    const scope = scopeFor('wss://access.example', 'transition');
-    fileUpdateTracker.useAccountScope(scope);
-    deniedDocuments.useAccountScope(scope);
-    const listFn = serve([{
-      id: 'd1',
-      title: 'report.txt',
-      state: { existsLocally: true, isCurrent: true },
-    }]);
-    const accessStateKey = `${HISTORY_KEY_PREFIX}:wss%3A%2F%2Faccess.example:transition:access-state`;
-
-    files.getDocumentInfo.mockResolvedValue(null);
-    await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-    expect(JSON.parse(window.localStorage.getItem(accessStateKey)!)).toMatchObject({
-      'document:d1': { status: 'accessible', path: 'report.txt' },
-    });
-    expect(fileUpdateTracker.checkHistory.at(-1)?.items).toEqual([]);
-
-    files.getDocumentInfo.mockRejectedValue(new Error('Server returned 403: access denied'));
-    const revoked = await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    expect(revoked).toMatchObject({ outdated: 0, denied: 1 });
-    expect(fileUpdateTracker.checkHistory.at(-1)?.items).toContainEqual(
-      expect.objectContaining({
-        id: 'document:d1',
-        path: 'report.txt',
-        kind: 'access_revoked',
-      }),
-    );
-    expect(fileUpdateTracker.checkHistory.at(-1)?.revoked).toBe(1);
-    expect(placeholders.ensureDownloadPlaceholder).not.toHaveBeenCalled();
-
-    files.getDocumentInfo.mockResolvedValue(null);
-    const restored = await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    expect(restored).toMatchObject({ outdated: 0, denied: 0 });
-    expect(fileUpdateTracker.checkHistory.at(-1)?.items).toContainEqual(
-      expect.objectContaining({
-        id: 'document:d1',
-        path: 'report.txt',
-        kind: 'access_restored',
-      }),
-    );
-    expect(fileUpdateTracker.checkHistory.at(-1)?.restored).toBe(1);
-  });
-
-  it('does not report access restoration when the probe only had a transient error', async () => {
-    const scope = scopeFor('wss://unknown.example', 'transition');
-    fileUpdateTracker.useAccountScope(scope);
-    deniedDocuments.useAccountScope(scope);
-    const listFn = serve([{
-      id: 'd1',
-      title: 'report.txt',
-      state: { existsLocally: true, isCurrent: true },
-    }]);
-    files.getDocumentInfo.mockRejectedValue(new Error('Server returned 403: access denied'));
-    await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    files.getDocumentInfo.mockRejectedValue(new Error('WebSocket closed unexpectedly'));
-    await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    expect(fileUpdateTracker.checkHistory.at(-1)?.items).toEqual([]);
-    expect(JSON.parse(window.localStorage.getItem(
-      `${HISTORY_KEY_PREFIX}:wss%3A%2F%2Funknown.example:transition:access-state`,
-    )!)).toMatchObject({
-      'document:d1': { status: 'denied' },
-    });
   });
 
   it('records revoked and restored listing access for a folder', async () => {
@@ -559,19 +477,6 @@ describe('what a check reports', () => {
     expect(placeholders.commitPendingFolderHistoryChanges).not.toHaveBeenCalled();
   });
 
-  it('offers a document whose access check failed for reasons other than a refusal', async () => {
-    // A dropped connection says nothing about permission. Hiding the update
-    // would be a silent lie; the next check can ask again.
-    const listFn = serve([{ id: 'd1', title: 'a.txt', state: {} }]);
-    files.getDocumentInfo.mockRejectedValue(new Error('WebSocket closed unexpectedly'));
-
-    const result = await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    expect(result.outdated).toBe(1);
-    expect(result.denied).toBe(0);
-    expect(deniedDocuments.isDenied('d1')).toBe(false);
-  });
-
   it('classifies why each document was flagged, and names it', async () => {
     const listFn = serve([
       { id: 'new', title: 'new.txt', state: {} },
@@ -588,19 +493,13 @@ describe('what a check reports', () => {
     ]);
   });
 
-  it('re-tests a recorded denial on every check instead of trusting it', async () => {
+  it('does not let a recorded denial hide a listed outdated document', async () => {
     deniedDocuments.mark({ docId: 'locked', path: 'locked.txt' });
     files.getDocumentInfo.mockRejectedValue(new Error('Server returned 403: access denied'));
-    // First check: still refused, so it stays in the denied bucket.
     const listFn = serve([{ id: 'locked', title: 'locked.txt', state: {} }]);
-    await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-    expect(fileUpdateTracker.checkHistory.at(-1)?.denied).toBe(1);
 
-    // Access granted in the meantime: the record must not outlive the refusal.
-    files.getDocumentInfo.mockResolvedValue(null);
     await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    expect(deniedDocuments.isDenied('locked')).toBe(false);
+    expect(files.getDocumentInfo).not.toHaveBeenCalled();
     expect(fileUpdateTracker.checkHistory.at(-1)).toMatchObject({ changed: 1, denied: 0 });
   });
 });

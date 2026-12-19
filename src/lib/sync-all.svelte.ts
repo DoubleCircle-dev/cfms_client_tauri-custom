@@ -686,11 +686,6 @@ async function planServerSync(runner: DownloadRunner): Promise<SyncPlan> {
         plan.skipped++;
         continue;
       }
-      // A document already known to be refused is not planned at all: the check
-      // that builds this plan asks the server again, so an updated answer
-      // arrives as an ordinary queued update and never as a placeholder that
-      // looks like a conflict.
-      if (deniedDocuments.isDenied(state.doc.id)) continue;
       plan.downloads.push({
         docId: state.doc.id,
         path: state.path,

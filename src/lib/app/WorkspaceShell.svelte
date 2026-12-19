@@ -136,6 +136,7 @@ import { notificationStore } from "#lib/shared/notifications/notifications.svelt
     { id: 'home', label: $t('nav.home'), href: '/home/overview', icon: 'home', exact: true },
     { id: 'files', label: $t('workspace.fileManagement'), href: '/home/files', icon: 'folder', exact: true },
     { id: 'tasks', label: $t('workspace.transfers'), href: '/home/tasks', icon: 'cloudSync', badge: activeTaskCount, exact: true },
+    ...customNavigation.top,
   ]);
 
   const bottomNavigation = $derived<WorkspaceNavItem[]>([

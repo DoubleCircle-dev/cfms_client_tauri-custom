@@ -4,6 +4,34 @@ This file is the product changelog shown inside the app. Keep entries newest fir
 
 ---
 
+## v0.63.1-custom-0.1
+**Title:** Upstream 0.63.1 with Custom features
+<!-- channel: alpha -->
+
+### Added
+- Integrate upstream 0.63.0 and 0.63.1 while retaining Custom features.
+
+### Improved
+- Use device-local secure storage for preference key setup and recovery.
+
+### Fixed
+- Compare file updates using directory listings instead of treating metadata access denial as download denial.
+
+---
+
+## v0.63.1
+**Released on:** 2026-12-05
+
+**Title:** Bugfix
+
+### Improved
+- Revert commit 301f4f3 since https://github.com/sveltejs/svelte/issues/19256 has been resolved
+
+### Added
+- Refactor preference DEK recovery and setup process
+
+---
+
 ## v0.63.0
 **Released on:** 2026-11-29
 
