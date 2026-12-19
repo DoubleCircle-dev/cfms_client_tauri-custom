@@ -8,6 +8,12 @@ use cfms_service::files::ListDirectoryPageDto;
 use cfms_service::files::directory_page_size;
 use cfms_service::files::parse_listing_page_dto;
 use cfms_service::files::{ListingCursorPage, SERVER_CURSOR_PAGE_SIZE, merge_listing_response};
+use std::time::Duration;
+
+/// A 429 from `core.document.get` means the server refused to create the task,
+/// so it can be retried safely after the server-requested delay.
+const DOCUMENT_GET_RATE_LIMIT_RETRIES: usize = 5;
+const DOCUMENT_GET_RATE_LIMIT_MAX_WAIT_SECS: u64 = 30;
 
 #[tauri::command]
 pub async fn start_download_batch(
@@ -205,14 +211,32 @@ pub(crate) async fn enqueue_document_download(
     let download_root = resolve_download_root(app_handle, state).await?;
     let file_path = prepare_document_download_path(&download_root, filename, relative_path)?;
     let identity = cfms_service::rpc::SessionIdentity::capture(&state.inner).await?;
-    let raw = cfms_service::rpc::action_once(
-        &state.inner,
-        &identity,
-        "core.document.get",
-        serde_json::json!({"document_id": document_id}),
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    let mut retries = 0usize;
+    let raw = loop {
+        match cfms_service::rpc::action_once(
+            &state.inner,
+            &identity,
+            "core.document.get",
+            serde_json::json!({"document_id": document_id}),
+        )
+        .await
+        {
+            Ok(raw) => break raw,
+            Err(failure) => {
+                let delay = document_get_rate_limit_delay(&failure);
+                if retries >= DOCUMENT_GET_RATE_LIMIT_RETRIES || delay.is_none() {
+                    return Err(failure.to_string());
+                }
+                retries += 1;
+                let delay = delay.unwrap_or_default();
+                tracing::warn!(
+                    "core.document.get for {document_id} was rate limited; retrying in {}s ({retries}/{DOCUMENT_GET_RATE_LIMIT_RETRIES})",
+                    delay.as_secs()
+                );
+                tokio::time::sleep(delay).await;
+            }
+        }
+    };
     let mut task = cfms_service::transfers::download_task::from_response(
         &raw,
         document_id.to_string(),
@@ -233,6 +257,19 @@ pub(crate) async fn enqueue_document_download(
         "filename": display_filename,
         "file_path": task.file_path,
     }))
+}
+
+fn document_get_rate_limit_delay(failure: &cfms_service::rpc::ActionFailure) -> Option<Duration> {
+    if failure.status != Some(429) {
+        return None;
+    }
+    let seconds = failure
+        .data
+        .get("retry_after_seconds")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(1)
+        .clamp(1, DOCUMENT_GET_RATE_LIMIT_MAX_WAIT_SECS);
+    Some(Duration::from_secs(seconds))
 }
 
 fn prepare_document_download_path(
@@ -262,6 +299,48 @@ mod download_path_tests {
         assert_eq!(
             prepare_document_download_path(root.path(), "回响/index.png", false).unwrap(),
             base.join("回响 index.png")
+        );
+    }
+}
+
+#[cfg(test)]
+mod document_get_rate_limit_tests {
+    use super::document_get_rate_limit_delay;
+    use cfms_service::rpc::ActionFailure;
+    use std::time::Duration;
+
+    fn failure(status: u16, data: serde_json::Value) -> ActionFailure {
+        ActionFailure {
+            status: Some(status),
+            message: "Too many requests".into(),
+            data,
+            sent: true,
+        }
+    }
+
+    #[test]
+    fn respects_retry_after_for_rate_limits() {
+        assert_eq!(
+            document_get_rate_limit_delay(&failure(
+                429,
+                serde_json::json!({"retry_after_seconds": 3})
+            )),
+            Some(Duration::from_secs(3))
+        );
+        assert_eq!(
+            document_get_rate_limit_delay(&failure(429, serde_json::json!({}))),
+            Some(Duration::from_secs(1))
+        );
+        assert_eq!(
+            document_get_rate_limit_delay(&failure(
+                429,
+                serde_json::json!({"retry_after_seconds": 999})
+            )),
+            Some(Duration::from_secs(30))
+        );
+        assert_eq!(
+            document_get_rate_limit_delay(&failure(503, serde_json::json!({}))),
+            None
         );
     }
 }
