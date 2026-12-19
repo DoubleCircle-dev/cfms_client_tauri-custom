@@ -322,18 +322,36 @@ class FileUpdateTracker {
       }
     }
 
+    const deniedItems = report.deniedItems ?? [];
+    const deniedIds = new Set(deniedItems.map((item) => item.id));
+    const updateIds = new Set(report.items.map((item) => item.id));
+    const historyItems: CheckHistoryItem[] = [
+      ...report.items.map((item): CheckHistoryItem => ({
+        id: item.id,
+        title: item.title,
+        path: item.path,
+        kind: deniedIds.has(item.id)
+          ? 'denied'
+          : item.existedLocally
+            ? 'modified'
+            : 'added',
+      })),
+      ...deniedItems
+        .filter((item) => !updateIds.has(item.id))
+        .map((item): CheckHistoryItem => ({
+          id: item.id,
+          title: item.title,
+          path: item.path,
+          kind: 'denied',
+        })),
+    ];
     this.addCheckHistory({
       outdated: report.outdated,
       denied: report.denied,
       dirs: report.dirs,
       docs: report.docs,
-      items: report.items.map((item) => ({
-        id: item.id,
-        title: item.title,
-        path: item.path,
-        kind: item.existedLocally ? 'modified' : 'added',
-      })),
-      hidden: Math.max(0, report.items.length - CHECK_HISTORY_ITEM_MAX),
+      items: historyItems,
+      hidden: Math.max(0, historyItems.length - CHECK_HISTORY_ITEM_MAX),
       revoked: 0,
       restored: 0,
     });

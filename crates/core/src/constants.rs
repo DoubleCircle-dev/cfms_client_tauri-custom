@@ -72,6 +72,36 @@ pub fn normalize_min_protocol_version_override(raw: Option<u32>) -> Option<u32> 
 /// Maximum CACL DACL source text length accepted by the server (`DACL_SOURCE_MAX_LENGTH`).
 pub const DACL_SOURCE_MAX_LENGTH: usize = 65_536;
 
+/// Protocol 32 CEP-0002 effective permission bit positions.
+///
+/// Mirrors `EFFECTIVE_OP` in `src/lib/features/access/effective-permissions.ts`.
+/// An absent mask means the server did not advertise protocol-32 effective
+/// permissions; callers must treat the operation as allowed and let the server
+/// decide at request time.
+pub mod effective_op {
+    pub const TRAVERSE: u32 = 0x000001;
+    pub const LIST_DIRECTORY: u32 = 0x000002;
+    pub const CREATE_DOCUMENT: u32 = 0x000004;
+    pub const CREATE_DIRECTORY: u32 = 0x000008;
+    pub const READ_CONTENT: u32 = 0x000010;
+    pub const WRITE_CONTENT: u32 = 0x000020;
+    pub const LIST_REVISIONS: u32 = 0x000040;
+    pub const READ_REVISION: u32 = 0x000080;
+    pub const SET_CURRENT_REVISION: u32 = 0x000100;
+    pub const DELETE_REVISION: u32 = 0x000200;
+    pub const READ_METADATA: u32 = 0x000400;
+    pub const WRITE_METADATA: u32 = 0x000800;
+    pub const RENAME: u32 = 0x001000;
+    pub const REPARENT: u32 = 0x002000;
+    pub const DELETE: u32 = 0x004000;
+    pub const DIRECTORY_DELETE_CHILD: u32 = 0x008000;
+    pub const LIST_DELETED: u32 = 0x010000;
+    pub const RESTORE: u32 = 0x020000;
+    pub const PURGE: u32 = 0x040000;
+    pub const READ_DACL: u32 = 0x080000;
+    pub const WRITE_DACL: u32 = 0x100000;
+}
+
 /// Protocol 25 conclusion codes returned when a file task cannot be claimed.
 pub mod file_task_claim_code {
     pub const INVALID: u32 = 46_000;

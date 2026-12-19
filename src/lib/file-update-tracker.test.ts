@@ -295,6 +295,32 @@ describe('background check reports', () => {
     expect(fileUpdateTracker.nextCheckTime).toBe(2_000);
   });
 
+  it('records denied documents in the check history even when nothing is outdated', () => {
+    fileUpdateTracker.applyManualCheckReport(report({
+      outdated: 0,
+      denied: 1,
+      items: [],
+      deniedItems: [{ id: 'locked', title: 'locked.txt', path: 'docs/locked.txt' }],
+    }));
+
+    const entry = fileUpdateTracker.checkHistory.at(-1)!;
+    expect(entry.denied).toBe(1);
+    expect(entry.items).toEqual([
+      { id: 'locked', title: 'locked.txt', path: 'docs/locked.txt', kind: 'denied' },
+    ]);
+  });
+
+  it('records a denied update once instead of listing it as both update and denial', () => {
+    fileUpdateTracker.applyManualCheckReport(report({
+      denied: 1,
+      deniedItems: [{ id: 'doc-1', title: 'a.txt', path: 'a.txt' }],
+    }));
+
+    expect(fileUpdateTracker.checkHistory.at(-1)!.items).toEqual([
+      { id: 'doc-1', title: 'a.txt', path: 'a.txt', kind: 'denied' },
+    ]);
+  });
+
   it('keeps a manual check pending without moving the background timer', () => {
     fileUpdateTracker.applySchedule({ lastCheckAt: 100, nextCheckAt: 200 });
 

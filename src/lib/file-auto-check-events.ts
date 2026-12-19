@@ -69,7 +69,12 @@ export function disposeFileAutoCheck(): void {
 
 function applyReport(report: FileAutoCheckReport) {
   const recorded = fileUpdateTracker.applyAutoCheckReport(report);
-  if (!recorded || (report.outdated === 0 && (report.deletions?.length ?? 0) === 0)) return;
+  if (
+    !recorded
+    || (report.outdated === 0
+      && report.denied === 0
+      && (report.deletions?.length ?? 0) === 0)
+  ) return;
   notificationStore.info(describeReport(report), 5000);
 }
 

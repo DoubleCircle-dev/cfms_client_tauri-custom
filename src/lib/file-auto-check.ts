@@ -43,7 +43,7 @@ export interface ExtensionCheckHistoryRecord {
     items: { id: string; title: string; path: string; kind: 'added' | 'modified' }[];
     hidden: number;
   };
-  /** Content the server refuses to provide access to. */
+  /** Content the current account cannot read. */
   denied: {
     count: number;
     items: { id: string; title: string; path: string }[];

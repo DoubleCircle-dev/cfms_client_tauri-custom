@@ -188,7 +188,7 @@ contract (`schemaVersion: 1`):
 | `noUpdates` | `true` when nothing was outdated |
 | `scope` | `{ kind: "all" \| "folder", folderPath }` |
 | `updates` | `{ count, items[{ id, title, path, kind: "added" \| "modified" }], hidden }` |
-| `denied` | `{ count, items[{ id, title, path }], hidden }` — content the server refused |
+| `denied` | `{ count, items[{ id, title, path }], hidden }` — content refused by the server or effective permissions |
 | `dirs`, `docs` | Folders visited and documents inspected |
 
 Lists hold at most 50 items; `hidden` counts the remainder.

@@ -20,7 +20,13 @@
 //! plan to the Webview, which shows the conflict prompt, records the check
 //! history and asks before applying; the confirmed plan then goes back through
 //! the same native apply path. Lists of inaccessible folders are simply skipped
-//! and are left untouched locally.
+//! and are left untouched locally. When the server provides protocol-32
+//! effective masks, the walk skips operations those masks deny; without a mask,
+//! only an actual download refusal is treated as a document denial. Refused
+//! documents receive a recognizable local placeholder when a download actually
+//! fails; later checks retry and replace it once access is restored. A
+//! mask-denied document stays out of local updates until its mask grants content
+//! access again.
 //!
 //! # Freshness
 //!
@@ -37,6 +43,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::watch;
+
+use cfms_core::constants::effective_op::{LIST_DIRECTORY, READ_CONTENT};
 
 use crate::AppHandleState;
 
@@ -89,6 +97,11 @@ const STARTUP_CHECK_DELAY_MS: i64 = 5_000;
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const EMPTY_FOLDER_MARKER: &str = ".cfms-empty-folder";
 const FOLDER_HOLDUP_MARKER: &str = ".cfms-folder-holdup";
+/// A local stand-in written when the server refuses a document's content. It is
+/// deliberately not empty: that makes it distinguishable from a real zero-byte
+/// document and makes the next check retry it even after a restart.
+const DENIED_PLACEHOLDER: &str =
+    "CFMS placeholder: this document's content is not readable by the current account.";
 
 /// One server document that is missing locally or superseded by a newer
 /// revision.
@@ -112,7 +125,7 @@ pub struct FileAutoCheckItem {
     pub legacy_path: Option<String>,
 }
 
-/// One document the server refused to provide to the current account.
+/// One document the current account cannot read.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileAutoCheckDeniedItem {
@@ -128,7 +141,7 @@ pub struct FileAutoCheckDeniedItem {
 pub struct FileAutoCheckReport {
     /// Folder the check was limited to, or `None` for the whole download root.
     pub scope_path: Option<String>,
-    /// The documents the server refused to hand over.
+    /// The documents the current account cannot read.
     pub denied_items: Vec<FileAutoCheckDeniedItem>,
     /// Account the check ran for, so the UI never attributes it to another user.
     pub account: String,
@@ -140,7 +153,7 @@ pub struct FileAutoCheckReport {
     pub next_check_at: i64,
     /// Number of outdated documents found.
     pub outdated: u32,
-    /// Documents the server refused to hand over.
+    /// Documents the current account cannot read.
     pub denied: u32,
     /// Folders visited.
     pub dirs: u32,
@@ -841,10 +854,12 @@ async fn build_check_report(
     };
 
     let local_files = collect_download_files(download_root)?;
+    let local_set: HashSet<String> = local_files.iter().cloned().collect();
     let held_folders = held_folders_from_paths(&local_files);
     let mut server_paths = HashSet::new();
     let mut walked_dirs = HashSet::new();
     let mut failed_dirs = HashSet::new();
+    let mut protected_legacy = HashSet::new();
     let mut pending: Vec<(Option<String>, Vec<String>, usize)> = vec![(
         scope.and_then(|scope| scope.folder_id.clone()),
         scope.map_or_else(Vec::new, |scope| scope.path_parts.clone()),
@@ -898,9 +913,30 @@ async fn build_check_report(
 
         for document in &listing.documents {
             let path = make_download_path_with_title(&path_parts, &document.title);
-            let local_hash = local_document_hash(download_root, &path).await;
-            if is_local_copy_current(local_hash.as_deref(), document) {
-                continue;
+            let local_state = local_document_state(download_root, &path).await;
+            match document_check_action(document, &local_state) {
+                DocumentCheckAction::Current => continue,
+                DocumentCheckAction::Denied => {
+                    report.denied += 1;
+                    report.denied_items.push(FileAutoCheckDeniedItem {
+                        id: document.id.clone(),
+                        title: document.title.clone(),
+                        path,
+                    });
+                    // A denied document whose current path is missing (or only a
+                    // placeholder) may still have the older flattened copy. Do not
+                    // let the deletion pass remove that last local content while
+                    // the server withholds access.
+                    if (!local_state.exists || local_state.denied_placeholder)
+                        && let Some(legacy) =
+                            legacy_flat_download_path(&path_parts, &document.title)
+                        && local_set.contains(&legacy)
+                    {
+                        protected_legacy.insert(legacy);
+                    }
+                    continue;
+                }
+                DocumentCheckAction::Update => {}
             }
 
             report.items.push(FileAutoCheckItem {
@@ -908,7 +944,7 @@ async fn build_check_report(
                 title: document.title.clone(),
                 path,
                 sha256: document.sha256.clone(),
-                existed_locally: local_hash.is_some(),
+                existed_locally: local_state.hash.is_some() && !local_state.denied_placeholder,
                 legacy_path: legacy_flat_download_path(&path_parts, &document.title),
             });
         }
@@ -918,6 +954,10 @@ async fn build_check_report(
             child_parts.push(folder.name.clone());
             let child_path = make_download_path(&child_parts);
             if is_path_held(&child_path, &held_folders) {
+                continue;
+            }
+            if !effective_op_allowed(folder.effective_mask, LIST_DIRECTORY) {
+                failed_dirs.insert(child_path);
                 continue;
             }
             if depth + 1 > MAX_WALK_DEPTH {
@@ -935,7 +975,6 @@ async fn build_check_report(
     // this document's local copy. Treat it as present so the user gets the
     // usual overwrite choice, and never let the deletion pass remove it before
     // the migration can move it to the real path.
-    let local_set: HashSet<String> = local_files.iter().cloned().collect();
     let mut legacy_owned = HashSet::new();
     for item in &mut report.items {
         if item.existed_locally {
@@ -951,6 +990,7 @@ async fn build_check_report(
             item.existed_locally = true;
         }
     }
+    legacy_owned.extend(protected_legacy);
 
     report.outdated = report.items.len() as u32;
     for path in local_files {
@@ -1213,6 +1253,25 @@ fn ensure_local_placeholder(download_root: &Path, relative_path: &str) -> Result
     Ok(())
 }
 
+/// Write a distinguishable stand-in for a document the server refuses to
+/// provide. Existing non-empty files are preserved; an empty leftover (for
+/// example from a truncated attempt) is replaced so the next check retries it.
+fn ensure_denied_placeholder(download_root: &Path, relative_path: &str) -> Result<(), String> {
+    let path =
+        crate::commands::resolve_download_subdirectory(download_root.to_path_buf(), relative_path)?;
+    if let Ok(metadata) = std::fs::metadata(&path)
+        && (!metadata.is_file() || metadata.len() > 0)
+    {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("Failed to create denied-document directory: {error}"))?;
+    }
+    std::fs::write(&path, DENIED_PLACEHOLDER.as_bytes())
+        .map_err(|error| format!("Failed to create denied-document placeholder: {error}"))
+}
+
 fn delete_stale_files(download_root: &Path, paths: &[String]) -> Result<u32, String> {
     let mut deleted = 0;
     let mut parents = HashSet::new();
@@ -1341,7 +1400,7 @@ async fn apply_plan(
     };
     let applied = apply_items(app, download_root, default_strategy, strategies, &remaining).await;
     merge_apply_outcomes(&mut outcome, applied);
-    let settled = settle_download_tasks(app, &mut outcome).await;
+    let settled = settle_download_tasks(app, download_root, items, &mut outcome).await;
     if git_tracking {
         let changed = outcome.queued + outcome.updated + outcome.moved + deleted > 0;
         if changed && settled && outcome.failed == 0 {
@@ -1369,7 +1428,12 @@ fn merge_apply_outcomes(target: &mut ApplyOutcome, other: ApplyOutcome) {
     target.results.extend(other.results);
 }
 
-async fn settle_download_tasks(app: &AppHandle, outcome: &mut ApplyOutcome) -> bool {
+async fn settle_download_tasks(
+    app: &AppHandle,
+    download_root: &Path,
+    items: &[FileAutoCheckItem],
+    outcome: &mut ApplyOutcome,
+) -> bool {
     let task_ids: Vec<String> = outcome
         .results
         .iter()
@@ -1421,10 +1485,27 @@ async fn settle_download_tasks(app: &AppHandle, outcome: &mut ApplyOutcome) -> b
     };
 
     for (id, previous, error) in failures {
+        let denied = is_document_access_denied(&error);
+        let item = items.iter().find(|item| item.id == id);
+        let title = item.map(|item| item.title.clone()).unwrap_or_default();
+        let path = item
+            .map(|item| item.path.clone())
+            .or_else(|| {
+                outcome
+                    .results
+                    .iter()
+                    .find(|result| result.id == id)
+                    .map(|result| result.path.clone())
+            })
+            .unwrap_or_default();
         if let Some(result) = outcome.results.iter_mut().find(|result| result.id == id)
             && result.status == previous
         {
-            result.status = FileUpdateItemStatus::Failed;
+            result.status = if denied {
+                FileUpdateItemStatus::Denied
+            } else {
+                FileUpdateItemStatus::Failed
+            };
             result.error = Some(error);
         }
         match previous {
@@ -1432,7 +1513,19 @@ async fn settle_download_tasks(app: &AppHandle, outcome: &mut ApplyOutcome) -> b
             FileUpdateItemStatus::Updated => outcome.updated = outcome.updated.saturating_sub(1),
             _ => {}
         }
-        outcome.failed += 1;
+        if denied {
+            if let Err(placeholder_error) = ensure_denied_placeholder(download_root, &path) {
+                tracing::warn!(
+                    "Could not create denied placeholder for {path}: {placeholder_error}"
+                );
+            }
+            outcome
+                .denied_items
+                .push(FileAutoCheckDeniedItem { id, title, path });
+            outcome.denied += 1;
+        } else {
+            outcome.failed += 1;
+        }
     }
 
     all_terminal
@@ -1501,7 +1594,20 @@ async fn apply_one_item(
     strategy: &str,
     backup_suffix: &str,
 ) -> FileUpdateItemResult {
-    let target_exists = local_file_exists(download_root, &item.path).await;
+    let mut target_state = local_document_state(download_root, &item.path).await;
+    if target_state.denied_placeholder {
+        match remove_local_file(download_root, &item.path).await {
+            Ok(_) => target_state = LocalDocumentState::default(),
+            Err(error) => {
+                tracing::warn!(
+                    "Could not replace denied placeholder {}: {error}",
+                    item.path
+                );
+            }
+        }
+    }
+    let target_was_placeholder = target_state.denied_placeholder;
+    let target_exists = target_state.exists;
     let migrated = if !target_exists {
         match item.legacy_path.as_deref() {
             Some(legacy) if local_file_exists(download_root, legacy).await => {
@@ -1513,12 +1619,15 @@ async fn apply_one_item(
         false
     };
     let target_now = target_exists || migrated;
+    let target_hash = if migrated {
+        local_document_hash(download_root, &item.path).await
+    } else {
+        target_state.hash
+    };
     if target_now
+        && !target_was_placeholder
         && let Some(server_hash) = item.sha256.as_deref()
-        && local_document_hash(download_root, &item.path)
-            .await
-            .as_deref()
-            == Some(server_hash)
+        && target_hash.as_deref() == Some(server_hash)
     {
         return FileUpdateItemResult {
             id: item.id.clone(),
@@ -1530,7 +1639,7 @@ async fn apply_one_item(
         };
     }
 
-    let existed_locally = item.existed_locally || target_now;
+    let existed_locally = item.existed_locally || (target_now && !target_was_placeholder);
     if existed_locally {
         match strategy {
             "skip" => {
@@ -1581,9 +1690,15 @@ async fn apply_one_item(
         },
         Err(error) => {
             if is_document_access_denied(&error) {
-                // Mirror the refused document with a local stand-in, as the
-                // interactive flow did, so it is not re-offered forever.
-                let _ = ensure_local_placeholder(download_root, &item.path);
+                // Mirror the refused document with a recognizable stand-in so
+                // the next check retries it and replaces it after recovery.
+                if let Err(placeholder_error) = ensure_denied_placeholder(download_root, &item.path)
+                {
+                    tracing::warn!(
+                        "Could not create denied placeholder for {}: {placeholder_error}",
+                        item.path
+                    );
+                }
                 FileUpdateItemResult {
                     id: item.id.clone(),
                     path: item.path.clone(),
@@ -1617,6 +1732,21 @@ async fn local_file_exists(download_root: &Path, relative: &str) -> bool {
     })
     .await
     .unwrap_or(false)
+}
+
+async fn remove_local_file(download_root: &Path, relative: &str) -> Result<bool, String> {
+    let root = download_root.to_path_buf();
+    let relative = relative.to_string();
+    tokio::task::spawn_blocking(move || {
+        let path = crate::commands::resolve_download_subdirectory(root, &relative)?;
+        match std::fs::remove_file(&path) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(format!("Failed to remove placeholder {relative}: {error}")),
+        }
+    })
+    .await
+    .map_err(|error| format!("Placeholder removal task failed: {error}"))?
 }
 
 async fn move_local_file(download_root: &Path, from: &str, to: &str) -> bool {
@@ -1670,6 +1800,60 @@ async fn backup_local_file(download_root: &Path, path: &str, suffix: &str) {
     }
 }
 
+/// What the check needs to know about one local file.
+#[derive(Debug, Clone, Default)]
+struct LocalDocumentState {
+    exists: bool,
+    hash: Option<String>,
+    denied_placeholder: bool,
+}
+
+fn is_denied_placeholder_file(path: &Path) -> bool {
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return false;
+    };
+    let marker_len = DENIED_PLACEHOLDER.len() as u64;
+    if !metadata.is_file() || metadata.len() < marker_len || metadata.len() > marker_len + 2 {
+        return false;
+    }
+    std::fs::read_to_string(path)
+        .is_ok_and(|content| content.trim_end_matches(['\r', '\n']) == DENIED_PLACEHOLDER)
+}
+
+fn local_document_state_sync(download_root: &Path, relative: &str) -> LocalDocumentState {
+    let Ok(path) =
+        crate::commands::resolve_download_subdirectory(download_root.to_path_buf(), relative)
+    else {
+        return LocalDocumentState::default();
+    };
+    let Ok(metadata) = std::fs::metadata(&path) else {
+        return LocalDocumentState::default();
+    };
+    if !metadata.is_file() {
+        return LocalDocumentState::default();
+    }
+    if is_denied_placeholder_file(&path) {
+        return LocalDocumentState {
+            exists: true,
+            denied_placeholder: true,
+            ..LocalDocumentState::default()
+        };
+    }
+    LocalDocumentState {
+        exists: true,
+        hash: crate::commands::browsing::file_sha256(&path).ok(),
+        denied_placeholder: false,
+    }
+}
+
+async fn local_document_state(download_root: &Path, path: &str) -> LocalDocumentState {
+    let root = download_root.to_path_buf();
+    let relative = path.to_string();
+    tokio::task::spawn_blocking(move || local_document_state_sync(&root, &relative))
+        .await
+        .unwrap_or_default()
+}
+
 /// SHA-256 of the local copy at `path` inside the download root, when readable.
 async fn local_document_hash(download_root: &Path, path: &str) -> Option<String> {
     let root = download_root.to_path_buf();
@@ -1680,6 +1864,15 @@ async fn local_document_hash(download_root: &Path, path: &str) -> Option<String>
     })
     .await
     .ok()?
+}
+
+/// Whether a protocol-32 effective mask grants an operation.
+///
+/// A missing mask means the server did not advertise effective permissions, not
+/// that the operation is denied, so it is treated as allowed and the server
+/// remains the authority at request time.
+fn effective_op_allowed(mask: Option<u32>, operation: u32) -> bool {
+    mask.is_none_or(|mask| mask & operation == operation)
 }
 
 /// Whether the local copy still is the revision the server holds.
@@ -1695,6 +1888,35 @@ fn is_local_copy_current(
         // Without a digest, size and the empty-file hash are the only proof.
         None => document.size == Some(0) && local_hash == Some(EMPTY_SHA256),
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DocumentCheckAction {
+    Current,
+    Denied,
+    Update,
+}
+
+/// Decide what one listed document needs.
+///
+/// A protocol-32 mask can deny the content request before it is made. Without
+/// one, the document stays an update candidate and only the real download path
+/// may classify it as denied. A recognized placeholder is never accepted as
+/// current, even when its empty contents would otherwise match a zero-byte
+/// document.
+fn document_check_action(
+    document: &cfms_core::ServerDocumentEntry,
+    local_state: &LocalDocumentState,
+) -> DocumentCheckAction {
+    if !local_state.denied_placeholder
+        && is_local_copy_current(local_state.hash.as_deref(), document)
+    {
+        return DocumentCheckAction::Current;
+    }
+    if !effective_op_allowed(document.effective_mask, READ_CONTENT) {
+        return DocumentCheckAction::Denied;
+    }
+    DocumentCheckAction::Update
 }
 
 /// `Server returned 403: ...` for this document, as opposed to a refused session.
@@ -2045,6 +2267,123 @@ mod tests {
             "connection rejected (403): banned subnet"
         ));
         assert!(!is_document_access_denied("Server returned 429: slow down"));
+    }
+
+    #[test]
+    fn effective_masks_gate_permissions_only_when_present() {
+        assert!(effective_op_allowed(None, READ_CONTENT));
+        assert!(!effective_op_allowed(Some(0), READ_CONTENT));
+        assert!(effective_op_allowed(Some(READ_CONTENT), READ_CONTENT));
+        assert!(effective_op_allowed(
+            Some(READ_CONTENT | LIST_DIRECTORY),
+            READ_CONTENT
+        ));
+        assert!(!effective_op_allowed(Some(LIST_DIRECTORY), READ_CONTENT));
+
+        assert!(effective_op_allowed(None, LIST_DIRECTORY));
+        assert!(!effective_op_allowed(Some(0), LIST_DIRECTORY));
+        assert!(effective_op_allowed(Some(LIST_DIRECTORY), LIST_DIRECTORY));
+    }
+
+    #[test]
+    fn masked_denials_skip_content_requests_and_placeholders_are_retried() {
+        let mut hidden = document(Some("abc"), Some(3));
+        hidden.effective_mask = Some(LIST_DIRECTORY);
+        let missing = LocalDocumentState::default();
+        assert_eq!(
+            document_check_action(&hidden, &missing),
+            DocumentCheckAction::Denied
+        );
+
+        // A current local copy needs no download even when content access is denied.
+        let current = LocalDocumentState {
+            exists: true,
+            hash: Some("abc".into()),
+            denied_placeholder: false,
+        };
+        assert_eq!(
+            document_check_action(&hidden, &current),
+            DocumentCheckAction::Current
+        );
+
+        let mut unknown = hidden.clone();
+        unknown.effective_mask = None;
+        assert_eq!(
+            document_check_action(&unknown, &missing),
+            DocumentCheckAction::Update
+        );
+
+        let mut readable = document(Some("abc"), Some(3));
+        readable.effective_mask = Some(READ_CONTENT);
+        let placeholder = LocalDocumentState {
+            exists: true,
+            denied_placeholder: true,
+            ..LocalDocumentState::default()
+        };
+        assert_eq!(
+            document_check_action(&readable, &placeholder),
+            DocumentCheckAction::Update
+        );
+
+        // The empty placeholder must not look current for a hashless zero-byte document.
+        let mut empty = document(None, Some(0));
+        empty.effective_mask = None;
+        assert_eq!(
+            document_check_action(&empty, &placeholder),
+            DocumentCheckAction::Update
+        );
+    }
+
+    #[tokio::test]
+    async fn denied_placeholders_are_recognizable_and_preserve_content() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("locked.txt");
+        assert!(
+            !local_document_state(root.path(), "locked.txt")
+                .await
+                .denied_placeholder
+        );
+
+        ensure_denied_placeholder(root.path(), "locked.txt").unwrap();
+        assert!(
+            local_document_state(root.path(), "locked.txt")
+                .await
+                .denied_placeholder
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), DENIED_PLACEHOLDER.as_bytes());
+
+        let state = local_document_state(root.path(), "locked.txt").await;
+        assert!(state.exists);
+        assert!(state.denied_placeholder);
+        assert!(state.hash.is_none());
+
+        std::fs::write(&path, b"real content").unwrap();
+        ensure_denied_placeholder(root.path(), "locked.txt").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"real content");
+
+        // A truncated/empty target is not real content and is replaced.
+        std::fs::write(&path, b"").unwrap();
+        ensure_denied_placeholder(root.path(), "locked.txt").unwrap();
+        assert!(
+            local_document_state(root.path(), "locked.txt")
+                .await
+                .denied_placeholder
+        );
+
+        // Line-ending normalization from a Git checkout must not hide it.
+        std::fs::write(&path, format!("{DENIED_PLACEHOLDER}\r\n")).unwrap();
+        assert!(
+            local_document_state(root.path(), "locked.txt")
+                .await
+                .denied_placeholder
+        );
+
+        let normal = root.path().join("normal.txt");
+        std::fs::write(&normal, b"abc").unwrap();
+        let state = local_document_state(root.path(), "normal.txt").await;
+        assert!(state.exists);
+        assert!(!state.denied_placeholder);
+        assert!(state.hash.is_some());
     }
 
     #[test]
