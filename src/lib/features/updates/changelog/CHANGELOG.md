@@ -4,6 +4,32 @@ This file is the product changelog shown inside the app. Keep entries newest fir
 
 ---
 
+## v0.63.1-custom-0.3
+**Released on:** 2026-12-19
+
+**Title:** Unified, permission-aware file sync
+<!-- channel: alpha -->
+
+### Added
+- Unified manual and automatic file-update checks around one native check/apply pipeline.
+- Protocol 32 effective permissions now gate document content and folder traversal before a download is attempted.
+- Background sync records per-item results, waits for transfers to settle, and can commit snapshots automatically when Git tracking is enabled.
+- Check history and background notifications now include denied documents.
+
+### Improved
+- Settings changes take effect immediately, with the schedule recalculated when the interval changes.
+- Reports, check history, and confirmed update plans are scoped to the server and account.
+- Local paths match server folder structure; legacy flattened downloads migrate automatically, and same-content renames move locally without downloading again.
+- Background checks refresh their state when the WebView becomes visible or focused.
+
+### Fixed
+- Documents refused during download receive recognizable placeholders that are retried on later checks and replaced after access returns; the skip strategy no longer blocks recovery.
+- Transfer-stage 403 failures are correctly classified as document permission denials instead of generic download failures.
+- Local files in inaccessible or failed folders are no longer treated as server-side deletions.
+- Failed, skipped, and denied items remain in the pending queue instead of being cleared.
+
+---
+
 ## v0.63.1-custom-0.2
 **Released on:** 2026-12-19
 
