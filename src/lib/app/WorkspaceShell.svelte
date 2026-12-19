@@ -35,7 +35,6 @@ import { notificationStore } from "#lib/shared/notifications/notifications.svelt
   import { shouldOfferConnectionReturn } from '#lib/app/public-utility-navigation.ts';
   import { transitionOutOfSession } from '#lib/app/session-exit.ts';
   import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
-  import { deniedDocuments } from '#lib/denied-documents.svelte.ts';
   import { fileUpdateTracker } from '#lib/file-update-tracker.svelte.ts';
   import { refreshFileAutoCheckState } from '#lib/file-auto-check-events.ts';
   import { extensionsStore } from '#lib/injection/modules/extensions/store.svelte.ts';
@@ -206,7 +205,6 @@ import { notificationStore } from "#lib/shared/notifications/notifications.svelt
     const username = authStore.username;
     const scope = authStore.isLoggedIn && username ? { serverAddress, username } : null;
     fileUpdateTracker.useAccountScope(scope);
-    deniedDocuments.useAccountScope(scope);
     void refreshFileAutoCheckState();
   });
 

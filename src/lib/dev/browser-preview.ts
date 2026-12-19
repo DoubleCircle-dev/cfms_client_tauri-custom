@@ -33,6 +33,11 @@ import {
   DECLARATIVE_HOST_API_VERSION,
   WASM_HOST_API_VERSION,
 } from '#lib/injection/modules/extensions/api.ts';
+import type {
+  FileAutoCheckReport,
+  FileUpdateApplyResult,
+  FileUpdateItemResult,
+} from '#lib/file-auto-check.ts';
 import { authStore, serverStateStore } from '#lib/stores.svelte.ts';
 
 type MockArgs = Record<string, unknown>;
@@ -263,6 +268,13 @@ const PARENT_IDS: Record<string, string | null> = {
   'dir-projects-archive': 'dir-projects',
 };
 
+const PREVIEW_UPDATE_ITEMS = [
+  { id: 'doc-readme', title: 'README.md', path: 'README.md' },
+  { id: 'doc-notice', title: 'notice.txt', path: 'notice.txt' },
+  { id: 'doc-spec', title: 'spec.md', path: 'Projects/spec.md' },
+  { id: 'doc-schedule', title: 'schedule.md', path: 'Documents/schedule.md' },
+];
+
 function listDirectory(folderId: unknown): ListDirectoryResponse {
   const id = typeof folderId === 'string' && folderId.length > 0 ? folderId : 'root';
   const key = id in FOLDERS ? id : 'root';
@@ -340,6 +352,56 @@ const FIXTURES: Record<string, MockHandler> = {
   // The preview has no local download root, so nothing is ever on disk.
   check_downloads_exist: () => [],
   compute_local_sha256: () => ({}),
+  check_file_updates: (): FileAutoCheckReport => ({
+    account: USERNAME,
+    serverAddress: SERVER_ADDRESS,
+    checkedAt: Date.now(),
+    nextCheckAt: Date.now() + 30 * 60_000,
+    outdated: PREVIEW_UPDATE_ITEMS.length,
+    denied: 0,
+    dirs: 4,
+    docs: 4,
+    items: PREVIEW_UPDATE_ITEMS.map((item) => ({
+      ...item,
+      sha256: null,
+      existedLocally: false,
+    })),
+    deletions: [],
+    deleted: 0,
+    deletionsApplied: false,
+    autoDownload: false,
+    downloaded: 0,
+    downloadFailed: 0,
+    skipped: 0,
+    moved: 0,
+    results: [],
+  }),
+  apply_file_updates: ({ request }): FileUpdateApplyResult => {
+    const payload = request as {
+      items?: { id?: unknown; path?: unknown }[];
+      deletions?: unknown[];
+      deleteStale?: unknown;
+    } | undefined;
+    const items = Array.isArray(payload?.items) ? payload.items : [];
+    const deletions = Array.isArray(payload?.deletions) ? payload.deletions : [];
+    const results: FileUpdateItemResult[] = items.map((item) => ({
+      id: String(item.id),
+      path: typeof item.path === 'string' ? item.path : String(item.id),
+      status: 'queued',
+      moved: false,
+    }));
+    return {
+      queued: items.length,
+      updated: 0,
+      skipped: 0,
+      denied: 0,
+      failed: 0,
+      deleted: payload?.deleteStale === true ? deletions.length : 0,
+      moved: 0,
+      results,
+      taskIds: [],
+    };
+  },
 
   // ---- transfers ----------------------------------------------------------
   get_download_tasks: () => [],

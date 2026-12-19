@@ -9,6 +9,7 @@ import { applyFileUpdates, checkFileUpdates, type FileAutoCheckReport } from './
 function report(): FileAutoCheckReport {
   return {
     account: 'alice',
+    serverAddress: 'wss://server.example',
     checkedAt: 1_000,
     nextCheckAt: 2_000,
     outdated: 1,
@@ -20,6 +21,9 @@ function report(): FileAutoCheckReport {
     ],
     deletions: [],
     deleted: 0,
+    deletionsApplied: false,
+    moved: 0,
+    results: [],
     autoDownload: false,
     downloaded: 0,
     downloadFailed: 0,
@@ -40,9 +44,21 @@ it('runs the interactive check through the native pipeline', async () => {
 });
 
 it('sends the confirmed plan to the native apply command', async () => {
-  const result = { queued: 1, updated: 0, skipped: 0, denied: 0, failed: 0, deleted: 0, taskIds: ['t1'] };
+  const result = {
+    queued: 1,
+    updated: 0,
+    skipped: 0,
+    denied: 0,
+    failed: 0,
+    deleted: 0,
+    moved: 0,
+    results: [],
+    taskIds: ['t1'],
+  };
   native.invoke.mockResolvedValueOnce(result);
   const request = {
+    account: 'alice',
+    serverAddress: 'wss://server.example',
     items: report().items,
     deletions: ['old.txt'],
     strategies: { 'doc-1': 'backup_rename' },

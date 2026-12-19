@@ -161,7 +161,6 @@ export const customZhCn = {
     checkHistoryAccessRulesItemsTitle: '权限规则已更新的项目',
     checkHistoryMerged: '{count} 次无变化检查',
     autoSyncStarted: '检测到服务器变化，正在自动同步所有文件…',
-    autoDownloadBusy: '另一个同步正在进行，待更新队列已保留，可稍后手动确认。',
     autoSyncCompleted: '自动同步完成：{downloaded} 个下载, {updated} 个更新, {moved} 个移动, {deleted} 个删除。',
   },
   notifications: {

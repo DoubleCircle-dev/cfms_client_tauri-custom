@@ -10,7 +10,6 @@ import type { ServerDirectoryEntry, ServerDocumentEntry } from '#lib/api.ts';
 import { getSetting, setSetting } from '#lib/api/settings.ts';
 import { browserPreviewMode, isTauriRuntime } from '#lib/tauri-runtime.ts';
 import { rebaseFileAutoCheckSchedule, type ExtensionCheckHistoryRecord, type FileAutoCheckReport } from '#lib/file-auto-check.ts';
-import { readLocalDocumentStates } from '#lib/sync-all.svelte.ts';
 
 /** How long (in ms) an item stays flagged as "recently updated" before the indicator fades. */
 const UPDATE_VISIBILITY_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -153,6 +152,8 @@ export interface PendingUpdateItem {
   sha256?: string | null;
   /** A local file already occupies `downloadPath`; the user may need to choose an overwrite policy. */
   existedLocally: boolean;
+  /** Old flattened path a previous version wrote for this document, when present. */
+  legacyPath?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -228,6 +229,14 @@ class FileUpdateTracker {
     this.appliedReportAt = 0;
   }
 
+  /** Whether a backend report belongs to the account whose state is loaded. */
+  private matchesScope(serverAddress: string, account: string): boolean {
+    return (
+      this.historyKey ===
+      `${CHECK_HISTORY_KEY_PREFIX}:${encodeURIComponent(serverAddress)}:${encodeURIComponent(account)}`
+    );
+  }
+
   /**
    * Rebase the countdown after a manual check.
    *
@@ -255,7 +264,7 @@ class FileUpdateTracker {
    */
   addExtensionCheckHistory(record: ExtensionCheckHistoryRecord): boolean {
     if (record.schemaVersion !== 1) return false;
-    if (!this.historyKey || !this.historyKey.endsWith(`:${encodeURIComponent(record.account)}`)) {
+    if (!this.matchesScope(record.serverAddress, record.account)) {
       return false;
     }
     this.addCheckHistory({
@@ -284,6 +293,7 @@ class FileUpdateTracker {
    * account's history or pending list.
    */
   applyAutoCheckReport(report: FileAutoCheckReport): boolean {
+    if (!this.matchesScope(report.serverAddress, report.account)) return false;
     this.applySchedule({ lastCheckAt: report.checkedAt, nextCheckAt: report.nextCheckAt });
     return this.applyCheckReport(report, true);
   }
@@ -300,7 +310,7 @@ class FileUpdateTracker {
   }
 
   private applyCheckReport(report: FileAutoCheckReport, markUpdated: boolean): boolean {
-    if (!this.historyKey || !this.historyKey.endsWith(`:${encodeURIComponent(report.account)}`)) {
+    if (!this.matchesScope(report.serverAddress, report.account)) {
       return false;
     }
     if (report.checkedAt <= this.appliedReportAt) return false;
@@ -328,19 +338,30 @@ class FileUpdateTracker {
       restored: 0,
     });
 
-    // With automatic downloads the service has already applied the changes;
-    // queueing them again would offer the same files for a second download.
-    if (!report.autoDownload) {
-      this.replacePendingSyncPlan(report.items.map((item) => ({
+    const toPending = (item: FileAutoCheckReport['items'][number]): PendingUpdateItem => ({
         id: item.id,
         title: item.title,
         path: item.path,
         downloadPath: item.path,
         sha256: item.sha256,
         existedLocally: item.existedLocally,
-      })), report.deletions ?? []);
+        legacyPath: item.legacyPath,
+    });
+    if (!report.autoDownload) {
+      this.replacePendingSyncPlan(report.items.map(toPending), report.deletions ?? []);
     } else {
-      this.clearPendingUpdates();
+      const results = new Map((report.results ?? []).map((result) => [result.id, result]));
+      const pending = report.items.filter((item) => {
+        const result = results.get(item.id);
+        return (
+          !result
+          || result.status === 'skipped'
+          || result.status === 'denied'
+          || result.status === 'failed'
+        );
+      });
+      const deletions = report.deletionsApplied ? [] : (report.deletions ?? []);
+      this.replacePendingSyncPlan(pending.map(toPending), deletions);
     }
 
     return true;
@@ -373,6 +394,13 @@ class FileUpdateTracker {
     this.pendingUpdateQueue = next;
   }
 
+  /** Remove deletions that have been applied or intentionally left alone. */
+  removePendingDeletions(paths: readonly string[]) {
+    if (paths.length === 0 || this.pendingDeletions.length === 0) return;
+    const removed = new Set(paths);
+    this.pendingDeletions = this.pendingDeletions.filter((path) => !removed.has(path));
+  }
+
   /** Clear all queued pending updates. */
   clearPendingUpdates() {
     this.pendingUpdateQueue = new Map();
@@ -382,136 +410,6 @@ class FileUpdateTracker {
   /** Snapshot pending updates as a stable array for UI. */
   get pendingUpdates(): PendingUpdateItem[] {
     return [...this.pendingUpdateQueue.values()];
-  }
-
-  /**
-   * Register a devtool hook on `window.__cfms_check_updates__` that runs
-   * a recursive check and prints the full file tree to the console.
-   *
-   * `listFn` should be the `listDirectory` API function.
-   * `getCurrentDirId` returns the folder ID currently being viewed (or null).
-   */
-  registerDevtoolHook(
-    listFn: (id: string | null) => Promise<{ folders: ServerDirectoryEntry[]; documents: ServerDocumentEntry[] }>,
-    getCurrentDirId: () => string | null,
-  ) {
-    const tracker = this;
-    (window as any).__cfms_check_updates__ = async () => {
-      const MAX_DEPTH = 20;
-      const DELAY_MS = 300;
-      let totalChanges = 0;
-      let totalOutdated = 0;
-      let totalDirs = 0;
-      let totalDocs = 0;
-      let totalHidden = 0;
-      let totalErrors = 0;
-      const startTime = performance.now();
-
-      // Download-root paths can only be reconstructed when the walk starts at
-      // the tree root. The Files page hook starts at the current folder, where
-      // the path from the root is unknown — skip the local check there rather
-      // than report paths that do not exist.
-      const scanRoot = getCurrentDirId();
-      const localCheckAvailable = scanRoot === null;
-
-      console.group('%c📁 CFMS Update Check %c(devtools — recursive)', 'font-weight:bold', 'color:#888');
-
-      async function walkDir(dirId: string | null, dirLabel: string, depth: number, pathParts: string[]) {
-        if (depth > MAX_DEPTH) return;
-        const prefix = '  '.repeat(depth);
-        await new Promise((r) => setTimeout(r, DELAY_MS));
-
-        let resp: { folders: ServerDirectoryEntry[]; documents: ServerDocumentEntry[] };
-        try {
-          resp = await listFn(dirId);
-        } catch (err: any) {
-          const msg = String(err);
-          if (/403|404|access denied/i.test(msg)) {
-            totalHidden++;
-            console.log(`%c%s🔒 %s %c(hidden)`, 'color:#ef9a9a', prefix, dirLabel, 'color:#888');
-          } else {
-            totalErrors++;
-            console.log(`%c%s❌ %s %c— %s`, 'color:#f44336', prefix, dirLabel, 'color:#888', msg);
-          }
-          return;
-        }
-
-        const result = tracker.compareSnapshot(dirId, resp.folders, resp.documents);
-        const touched = result.newDocuments.length + result.modifiedDocuments.length
-          + result.deletedDocuments.length + result.newFolders.length
-          + result.modifiedFolders.length + result.deletedFolders.length;
-        if (touched > 0) {
-          totalChanges++;
-          // A dev-console line, so it stays English: the UI composes its own
-          // wording from these counts, in whatever language is active.
-          console.log(
-            `%c🔔 [%s] %d new, %d modified, %d deleted`,
-            'color:#ffb74d', dirLabel,
-            result.newDocuments.length + result.newFolders.length,
-            result.modifiedDocuments.length + result.modifiedFolders.length,
-            result.deletedDocuments.length + result.deletedFolders.length,
-          );
-        }
-
-        // What the update check actually acts on: files missing locally or
-        // behind the server revision. The snapshot diff above only describes
-        // movement since this session started watching the directory.
-        const outdatedIds = new Set<string>();
-        if (localCheckAvailable) {
-          try {
-            for (const state of await readLocalDocumentStates(resp.documents, pathParts)) {
-              if (!state.isCurrent) outdatedIds.add(state.doc.id);
-            }
-          } catch (err) {
-            console.warn('[cfms:check] devtools hook could not read local state:', err);
-          }
-        }
-        totalOutdated += outdatedIds.size;
-
-        totalDirs += resp.folders.length;
-        totalDocs += resp.documents.length;
-
-        const staleCount =
-          resp.folders.filter((f) => tracker.notUpdatedFolderIds.has(f.id)).length +
-          resp.documents.filter((d) => tracker.notUpdatedDocumentIds.has(d.id)).length;
-
-        console.group(`%c%s📂 %s %c(%d f, %d d%c%s%c)`,
-          'font-weight:bold;color:#4fc3f7', prefix, dirLabel, 'color:#888',
-          resp.folders.length, resp.documents.length,
-          staleCount > 0 ? ';color:#ffb74d' : '', staleCount > 0 ? `, ${staleCount} stale` : '', ';color:#888');
-
-        for (const d of resp.documents) {
-          const stale = tracker.notUpdatedDocumentIds.has(d.id);
-          const updated = tracker.recentlyUpdatedDocumentIds.has(d.id);
-          const outdated = outdatedIds.has(d.id);
-          const flags = [stale ? '⚠' : '', updated ? '🆕' : '', outdated ? '📥' : ''].filter(Boolean).join(' ');
-          console.log(`%c%s📄 %s %c${flags}%c  %s  %s`,
-            stale ? 'color:#ffb74d' : 'color:#c8e6c9', prefix, d.title, '',
-            'color:#888', d.size != null ? `${(d.size / 1024).toFixed(1)} KB` : '—',
-            d.last_modified ? new Date(d.last_modified * 1000).toLocaleString() : '—');
-        }
-
-        for (const f of resp.folders) {
-          const isDot = f.name.startsWith('.');
-          await walkDir(f.id, `${isDot ? '👻' : ''}${f.name}`, depth + 1, [...pathParts, f.name]);
-        }
-        console.groupEnd();
-      }
-
-      if (!localCheckAvailable) {
-        console.warn('[cfms:check] Scan starts below the root — local download state is not checked.');
-      }
-
-      try {
-        await walkDir(scanRoot, scanRoot ?? '/ (root)', 0, []);
-        console.log('%c✅ Scan complete: %d dir(s), %d doc(s), %d snapshot change(s), %d file(s) need update in %sms',
-          'color:#4caf50;font-weight:bold', totalDirs, totalDocs, totalChanges, totalOutdated,
-          (performance.now() - startTime).toFixed(0));
-      } catch (err) {
-        console.error('%c❌ Scan failed:', 'color:#f44336', err);
-      }
-      console.groupEnd();
-    };
   }
 
   /**
@@ -683,6 +581,8 @@ class FileUpdateTracker {
     if (key === this.historyKey) return;
     if (this.historyKey) this.historyByKey.set(this.historyKey, [...this.checkHistory]);
     this.historyKey = key;
+    this.appliedReportAt = 0;
+    this.clearPendingUpdates();
     const generation = ++this.historyLoadGeneration;
     this.checkHistory = key ? [...(this.historyByKey.get(key) ?? [])] : [];
     this.checkHistoryLimit = key

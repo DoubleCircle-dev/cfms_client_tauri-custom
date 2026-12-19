@@ -13,9 +13,7 @@
     type FileUpdateApplyResult,
   } from '#lib/file-auto-check.ts';
   import {
-    finalizeAppliedFileUpdates,
     resolveConflictStrategies,
-    syncAllCoordinator,
   } from '#lib/sync-all.svelte.ts';
   import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
 
@@ -163,22 +161,14 @@
     return report.outdated;
   }
 
-  function applySummary(result: FileUpdateApplyResult) {
-    const parts: string[] = [];
-    if (result.queued > 0) parts.push(`+${result.queued}`);
-    if (result.updated > 0) parts.push(`~${result.updated}`);
-    if (result.deleted > 0) parts.push(`-${result.deleted}`);
-    return parts.join(' ');
-  }
-
   function notifyApplyResult(result: FileUpdateApplyResult) {
-    if (result.queued + result.updated + result.deleted > 0) {
+    if (result.queued + result.updated + result.deleted + result.moved > 0) {
       notificationStore.success(
         $t('files.syncCompleted', {
           values: {
             downloaded: result.queued,
             updated: result.updated,
-            moved: 0,
+            moved: result.moved,
             deleted: result.deleted,
           },
         }),
@@ -202,10 +192,6 @@
   async function confirmQueuedUpdates() {
     if (queueBusy || (pendingUpdates.length === 0 && pendingDeletions.length === 0)) return;
     if (checkBusy) return;
-    if (!syncAllCoordinator.acquire()) {
-      notificationStore.info($t('files.autoDownloadBusy'), 4000);
-      return;
-    }
 
     queueBusy = true;
     try {
@@ -233,28 +219,35 @@
       }
 
       const result = await applyFileUpdates({
+        account: accountName,
+        serverAddress: serverStateStore.remoteAddress ?? '',
         items: pendingUpdates.map((item) => ({
           id: item.id,
           title: item.title,
           path: item.downloadPath,
           sha256: item.sha256 ?? null,
           existedLocally: item.existedLocally,
+          legacyPath: item.legacyPath ?? undefined,
         })),
         deletions: pendingDeletions,
         strategies,
         deleteStale,
       });
 
-      if (result.queued + result.updated + result.deleted > 0) {
-        await finalizeAppliedFileUpdates(result.taskIds, applySummary(result));
-      }
-      fileUpdateTracker.clearPendingUpdates();
+      const results = new Map(result.results.map((item) => [item.id, item]));
+      const removeIds = pendingUpdates
+        .filter((item) => {
+          const outcome = results.get(item.id);
+          return !outcome || (outcome.status !== 'denied' && outcome.status !== 'failed');
+        })
+        .map((item) => item.id);
+      fileUpdateTracker.removePendingUpdates(removeIds);
+      if (deleteStale) fileUpdateTracker.removePendingDeletions(pendingDeletions);
       notifyApplyResult(result);
     } catch (error) {
       notificationStore.error(formatUserFacingError(error), 4000);
     } finally {
       queueBusy = false;
-      syncAllCoordinator.release();
     }
   }
 </script>

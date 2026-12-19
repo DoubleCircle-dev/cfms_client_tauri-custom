@@ -19,6 +19,7 @@ import {
 } from '#lib/file-auto-check.ts';
 
 let unsubscribe: (() => void)[] | null = null;
+let removeResumeListeners: (() => void) | null = null;
 let initialized = false;
 
 /** Subscribe to the background checker and mirror its current state. */
@@ -32,6 +33,19 @@ export async function initFileAutoCheck(): Promise<void> {
     (record) => fileUpdateTracker.addExtensionCheckHistory(record),
   );
   unsubscribe = unlisten ? unlisten.map((fn) => () => fn()) : null;
+
+  if (typeof window !== 'undefined') {
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refreshFileAutoCheckState();
+    };
+    const refreshOnFocus = () => void refreshFileAutoCheckState();
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    window.addEventListener('focus', refreshOnFocus);
+    removeResumeListeners = () => {
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+      window.removeEventListener('focus', refreshOnFocus);
+    };
+  }
 
   await refreshFileAutoCheckState();
 }
@@ -48,6 +62,8 @@ export async function refreshFileAutoCheckState(): Promise<void> {
 export function disposeFileAutoCheck(): void {
   for (const off of unsubscribe ?? []) off();
   unsubscribe = null;
+  removeResumeListeners?.();
+  removeResumeListeners = null;
   initialized = false;
 }
 

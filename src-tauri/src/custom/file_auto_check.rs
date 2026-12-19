@@ -73,6 +73,12 @@ const DOWNLOAD_BATCH_SIZE: usize = 25;
 /// Pause between download bursts (mirrors the sync engine).
 const DOWNLOAD_BATCH_DELAY_MS: u64 = 2_500;
 
+/// How long one update application waits for its transfer tasks to settle.
+const DOWNLOAD_SETTLE_TIMEOUT_MS: u64 = 300_000;
+
+/// Poll interval while waiting for those transfer tasks.
+const DOWNLOAD_SETTLE_POLL_MS: u64 = 250;
+
 /// Pause before retrying a check that failed for a transient reason.
 const RETRY_AFTER_FAILURE_MS: i64 = 120_000;
 
@@ -100,6 +106,10 @@ pub struct FileAutoCheckItem {
     /// Whether a local file already occupies `path` (a replacement) rather than
     /// the document being new locally.
     pub existed_locally: bool,
+    /// Where an older build downloaded this document before nested paths were
+    /// preserved. Used once to migrate that flat file to `path`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_path: Option<String>,
 }
 
 /// One document the server refused to provide to the current account.
@@ -122,6 +132,8 @@ pub struct FileAutoCheckReport {
     pub denied_items: Vec<FileAutoCheckDeniedItem>,
     /// Account the check ran for, so the UI never attributes it to another user.
     pub account: String,
+    /// Server the check ran against, so same-named accounts stay separated.
+    pub server_address: String,
     /// When the walk finished (Unix milliseconds).
     pub checked_at: i64,
     /// When the next check is due (Unix milliseconds).
@@ -140,6 +152,8 @@ pub struct FileAutoCheckReport {
     pub deletions: Vec<String>,
     /// Local files deleted as part of this automatic check.
     pub deleted: u32,
+    /// Whether the deletion candidates in `deletions` were already handled.
+    pub deletions_applied: bool,
     /// Whether "download updates immediately" was enabled for this run.
     pub auto_download: bool,
     /// Documents queued for download by this run.
@@ -148,6 +162,10 @@ pub struct FileAutoCheckReport {
     pub download_failed: u32,
     /// Documents left untouched by the "skip" overwrite strategy.
     pub skipped: u32,
+    /// Local files moved from their old flattened path to the current path.
+    pub moved: u32,
+    /// Per-document result of the automatic application, when it ran.
+    pub results: Vec<FileUpdateItemResult>,
 }
 
 /// Timer state handed to the frontend so the countdown survives navigation.
@@ -188,6 +206,7 @@ pub struct ExtensionCheckHistoryRecord {
     pub extension_id: String,
     pub task_id: Option<String>,
     pub account: String,
+    pub server_address: String,
     /// When the check finished (Unix milliseconds).
     pub checked_at: i64,
     /// `true` when no document needed an update.
@@ -262,6 +281,7 @@ impl ExtensionCheckHistoryRecord {
             extension_id: source.extension_id,
             task_id: source.task_id,
             account: report.account.clone(),
+            server_address: report.server_address.clone(),
             checked_at: report.checked_at,
             no_updates: report.outdated == 0,
             scope: ExtensionCheckHistoryScope {
@@ -304,6 +324,12 @@ pub struct FileAutoCheckScope {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplyFileUpdatesRequest {
+    /// Account that produced this plan. Confirmed plans cannot cross accounts.
+    #[serde(default)]
+    pub account: Option<String>,
+    /// Server that produced this plan.
+    #[serde(default)]
+    pub server_address: Option<String>,
     #[serde(default)]
     pub items: Vec<FileAutoCheckItem>,
     #[serde(default)]
@@ -332,8 +358,43 @@ pub struct FileUpdateApplyResult {
     pub failed: u32,
     /// Local files removed because the server no longer lists them.
     pub deleted: u32,
+    /// Local files moved from their old flattened path to the current path.
+    pub moved: u32,
+    /// Per-document result of this application.
+    pub results: Vec<FileUpdateItemResult>,
     /// Download task IDs created by this run, for completion tracking.
     pub task_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FileUpdateItemStatus {
+    /// A new local file was queued for download.
+    Queued,
+    /// An existing local file was replaced and queued for download.
+    Updated,
+    /// The overwrite strategy left the local file untouched.
+    Skipped,
+    /// The server refused to provide the document.
+    Denied,
+    /// The download queue refused the request for another reason.
+    Failed,
+    /// The local copy already matches the server revision.
+    Current,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileUpdateItemResult {
+    pub id: String,
+    pub path: String,
+    pub status: FileUpdateItemStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// This item's legacy flat file was moved to the current path.
+    pub moved: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -343,8 +404,10 @@ struct ApplyOutcome {
     skipped: u32,
     denied: u32,
     failed: u32,
+    moved: u32,
     denied_items: Vec<FileAutoCheckDeniedItem>,
     task_ids: Vec<String>,
+    results: Vec<FileUpdateItemResult>,
 }
 
 /// Live scheduler state shared between the service, the IPC commands and the
@@ -357,6 +420,8 @@ pub struct FileAutoCheckRuntime {
     check_lock: tokio::sync::Mutex<()>,
     /// Set by the frontend after a manual check so the countdown restarts.
     rebase_requested: AtomicBool,
+    /// Set by the preference writer so the next loop re-reads settings.
+    settings_changed: AtomicBool,
     /// Wakes the scheduler out of its sleep (settings changed, rebase, ...).
     wake: tokio::sync::Notify,
 }
@@ -375,6 +440,7 @@ impl FileAutoCheckRuntime {
             next_check_at: AtomicI64::new(0),
             check_lock: tokio::sync::Mutex::new(()),
             rebase_requested: AtomicBool::new(false),
+            settings_changed: AtomicBool::new(false),
             wake: tokio::sync::Notify::new(),
         }
     }
@@ -397,14 +463,15 @@ impl FileAutoCheckRuntime {
 
     /// Wake the scheduler because the settings it reads may have changed.
     pub fn notify_settings_changed(&self) {
+        self.settings_changed.store(true, Ordering::SeqCst);
         self.wake.notify_one();
     }
 
     /// Ask the scheduler to restart its countdown from now.
     ///
-    /// Used after a manual check, which the frontend runs itself: the timer has
-    /// to agree with what the user just did, or the countdown would fire a
-    /// second check moments later.
+    /// Used after a manual check, which does not move the timer itself: the
+    /// timer has to agree with what the user just did, or the countdown would
+    /// fire a second check moments later.
     pub fn request_rebase(&self) {
         self.rebase_requested.store(true, Ordering::SeqCst);
         self.wake.notify_one();
@@ -412,6 +479,10 @@ impl FileAutoCheckRuntime {
 
     fn take_rebase(&self) -> bool {
         self.rebase_requested.swap(false, Ordering::SeqCst)
+    }
+
+    fn take_settings_changed(&self) -> bool {
+        self.settings_changed.swap(false, Ordering::SeqCst)
     }
 
     fn set_schedule(&self, last_check_at: i64, next_check_at: i64) {
@@ -439,11 +510,14 @@ impl FileAutoCheckRuntime {
 pub struct AutoCheckSettings {
     /// Account whose preferences were read.
     pub username: String,
+    /// Server whose preferences were read.
+    pub server_address: String,
     pub enabled: bool,
     pub interval_minutes: u32,
     pub auto_download: bool,
     pub detect_on_startup: bool,
     pub overwrite_strategy: String,
+    pub git_tracking: bool,
 }
 
 impl AutoCheckSettings {
@@ -461,6 +535,7 @@ impl AutoCheckSettings {
 async fn read_settings(app: &AppHandle) -> Option<AutoCheckSettings> {
     let state = app.state::<AppHandleState>();
     let username = state.inner.username.read().await.clone()?;
+    let server_address = state.inner.server_address.read().await.clone()?;
     let load =
         match crate::commands::load_fork_account_preferences(&state.inner, &state.app_data_dir)
             .await
@@ -475,11 +550,13 @@ async fn read_settings(app: &AppHandle) -> Option<AutoCheckSettings> {
 
     Some(AutoCheckSettings {
         username,
+        server_address,
         enabled: load.file_auto_update_enabled,
         interval_minutes: load.file_auto_update_interval_minutes,
         auto_download: load.file_auto_update_auto_download,
         detect_on_startup: load.file_auto_detect_on_startup,
         overwrite_strategy: load.sync_overwrite_strategy,
+        git_tracking: load.sync_git_tracking_enabled,
     })
 }
 
@@ -543,13 +620,59 @@ pub async fn run(app: AppHandle, mut shutdown: watch::Receiver<bool>) {
         }
         let runtime = Arc::clone(&app.state::<AppHandleState>().custom.file_auto_check);
 
-        let now = now_ms();
-        if settings.is_none() || now - settings_read_at >= 60_000 {
-            settings = read_settings(&app).await;
-            settings_read_at = now;
+        let identity = {
+            let state = app.state::<AppHandleState>();
+            (
+                state.inner.username.read().await.clone(),
+                state.inner.server_address.read().await.clone(),
+            )
+        };
+        let identity_changed = settings.as_ref().is_some_and(|current| {
+            identity.0.as_deref() != Some(current.username.as_str())
+                || identity.1.as_deref() != Some(current.server_address.as_str())
+        });
+        if identity_changed {
+            settings = None;
+            settings_read_at = 0;
+            next_check_at = None;
+            startup_check_done = false;
+            runtime.clear();
+            emit_schedule(&app, &runtime);
         }
 
-        let active = is_logged_in(&app).await && settings.as_ref().is_some_and(|s| s.enabled);
+        let now = now_ms();
+        let settings_changed = runtime.take_settings_changed();
+        let previous_interval = settings.as_ref().map(AutoCheckSettings::interval_ms);
+        if settings.is_none() || settings_changed || now - settings_read_at >= 60_000 {
+            if let Some(fresh) = read_settings(&app).await {
+                settings = Some(fresh);
+            }
+            settings_read_at = now;
+        }
+        if settings_changed
+            && next_check_at.is_some()
+            && let Some(current) = settings.as_ref()
+            && previous_interval != Some(current.interval_ms())
+        {
+            let last = runtime.last_check_at.load(Ordering::Relaxed);
+            let due = if last > 0 {
+                (last + current.interval_ms()).max(now)
+            } else {
+                now + current.interval_ms()
+            };
+            next_check_at = Some(due);
+            runtime.set_schedule(last, due);
+            emit_schedule(&app, &runtime);
+        }
+
+        let logged_in = is_logged_in(&app).await;
+        if !logged_in {
+            // Never let the next account inherit the previous account's cached
+            // settings (its username and server are part of the report).
+            settings = None;
+            settings_read_at = 0;
+        }
+        let active = logged_in && settings.as_ref().is_some_and(|s| s.enabled);
 
         if active != keepalive_running {
             if active {
@@ -709,6 +832,7 @@ async fn build_check_report(
 ) -> Result<FileAutoCheckReport, String> {
     let mut report = FileAutoCheckReport {
         account: settings.username.clone(),
+        server_address: settings.server_address.clone(),
         auto_download: settings.auto_download,
         scope_path: scope
             .filter(|scope| !scope.path_parts.is_empty())
@@ -785,6 +909,7 @@ async fn build_check_report(
                 path,
                 sha256: document.sha256.clone(),
                 existed_locally: local_hash.is_some(),
+                legacy_path: legacy_flat_download_path(&path_parts, &document.title),
             });
         }
 
@@ -806,6 +931,27 @@ async fn build_check_report(
         }
     }
 
+    // A file that an older build downloaded with its flattened name still is
+    // this document's local copy. Treat it as present so the user gets the
+    // usual overwrite choice, and never let the deletion pass remove it before
+    // the migration can move it to the real path.
+    let local_set: HashSet<String> = local_files.iter().cloned().collect();
+    let mut legacy_owned = HashSet::new();
+    for item in &mut report.items {
+        if item.existed_locally {
+            continue;
+        }
+        let Some(legacy) = item.legacy_path.as_deref() else {
+            continue;
+        };
+        if server_paths.contains(legacy) || !local_set.contains(legacy) {
+            continue;
+        }
+        if legacy_owned.insert(legacy.to_string()) {
+            item.existed_locally = true;
+        }
+    }
+
     report.outdated = report.items.len() as u32;
     for path in local_files {
         if scope_prefix
@@ -817,6 +963,7 @@ async fn build_check_report(
         if is_sync_metadata_or_backup(&path)
             || is_path_held(&path, &held_folders)
             || server_paths.contains(&path)
+            || legacy_owned.contains(&path)
         {
             continue;
         }
@@ -857,9 +1004,11 @@ async fn perform_check(
             &report.items,
             &report.deletions,
             delete_stale,
+            settings.git_tracking,
         )
         .await?;
         report.deleted = deleted;
+        report.deletions_applied = delete_stale;
         merge_apply_outcome(&mut report, outcome);
     }
 
@@ -904,6 +1053,17 @@ pub async fn apply_manual_updates(
     let settings = read_settings(app)
         .await
         .ok_or_else(|| "File update settings are unavailable".to_string())?;
+    let requested_account = request
+        .account
+        .as_deref()
+        .ok_or_else(|| "The update plan is missing its account".to_string())?;
+    let requested_server = request
+        .server_address
+        .as_deref()
+        .ok_or_else(|| "The update plan is missing its server".to_string())?;
+    if requested_account != settings.username || requested_server != settings.server_address {
+        return Err("The update plan belongs to another account".to_string());
+    }
 
     let runtime = Arc::clone(&app.state::<AppHandleState>().custom.file_auto_check);
     let _check_guard = runtime.check_lock.lock().await;
@@ -920,6 +1080,7 @@ pub async fn apply_manual_updates(
         &request.items,
         &request.deletions,
         request.delete_stale,
+        settings.git_tracking,
     )
     .await?;
 
@@ -930,6 +1091,8 @@ pub async fn apply_manual_updates(
         denied: outcome.denied,
         failed: outcome.failed,
         deleted,
+        moved: outcome.moved,
+        results: outcome.results,
         task_ids: outcome.task_ids,
     })
 }
@@ -939,6 +1102,8 @@ fn merge_apply_outcome(report: &mut FileAutoCheckReport, outcome: ApplyOutcome) 
     report.skipped = outcome.skipped;
     report.denied += outcome.denied;
     report.download_failed = outcome.failed;
+    report.moved = outcome.moved;
+    report.results = outcome.results;
     report.denied_items.extend(outcome.denied_items);
 }
 
@@ -1117,14 +1282,170 @@ async fn apply_plan(
     items: &[FileAutoCheckItem],
     deletions: &[String],
     delete_stale: bool,
+    git_tracking: bool,
 ) -> Result<(ApplyOutcome, u32), String> {
-    let deleted = if delete_stale && !deletions.is_empty() {
-        delete_stale_files(download_root, deletions)?
+    let mut remaining: Vec<FileAutoCheckItem> = items.to_vec();
+    let mut remaining_deletions: Vec<String> = Vec::new();
+    let mut outcome = ApplyOutcome::default();
+
+    // A local file the server no longer lists may be the same bytes under a
+    // renamed path. Move it instead of deleting and downloading it again.
+    let mut deletion_hashes: HashMap<String, String> = HashMap::new();
+    for path in deletions {
+        if let Some(hash) = local_document_hash(download_root, path).await {
+            deletion_hashes.insert(path.clone(), hash);
+        }
+    }
+    for path in deletions {
+        let Some(hash) = deletion_hashes.get(path) else {
+            remaining_deletions.push(path.clone());
+            continue;
+        };
+        let Some(index) = remaining.iter().position(|item| {
+            !item.existed_locally && item.sha256.as_deref() == Some(hash.as_str())
+        }) else {
+            remaining_deletions.push(path.clone());
+            continue;
+        };
+        let item = remaining[index].clone();
+        if local_file_exists(download_root, &item.path).await {
+            remaining_deletions.push(path.clone());
+            continue;
+        }
+        if let Some(legacy) = item.legacy_path.as_deref()
+            && local_file_exists(download_root, legacy).await
+        {
+            remaining_deletions.push(path.clone());
+            continue;
+        }
+        if move_local_file(download_root, path, &item.path).await {
+            remaining.remove(index);
+            outcome.moved += 1;
+            outcome.results.push(FileUpdateItemResult {
+                id: item.id,
+                path: item.path,
+                status: FileUpdateItemStatus::Current,
+                task_id: None,
+                error: None,
+                moved: true,
+            });
+        } else {
+            remaining_deletions.push(path.clone());
+        }
+    }
+
+    let deleted = if delete_stale && !remaining_deletions.is_empty() {
+        delete_stale_files(download_root, &remaining_deletions)?
     } else {
         0
     };
-    let outcome = apply_items(app, download_root, default_strategy, strategies, items).await;
+    let applied = apply_items(app, download_root, default_strategy, strategies, &remaining).await;
+    merge_apply_outcomes(&mut outcome, applied);
+    let settled = settle_download_tasks(app, &mut outcome).await;
+    if git_tracking {
+        let changed = outcome.queued + outcome.updated + outcome.moved + deleted > 0;
+        if changed && settled && outcome.failed == 0 {
+            let summary = format!(
+                "+{} ~{} -{} →{}",
+                outcome.queued, outcome.updated, deleted, outcome.moved
+            );
+            if let Err(error) = commit_applied_changes(app, &summary).await {
+                tracing::warn!("Could not commit the file update snapshot: {error}");
+            }
+        }
+    }
     Ok((outcome, deleted))
+}
+
+fn merge_apply_outcomes(target: &mut ApplyOutcome, other: ApplyOutcome) {
+    target.queued += other.queued;
+    target.updated += other.updated;
+    target.skipped += other.skipped;
+    target.denied += other.denied;
+    target.failed += other.failed;
+    target.moved += other.moved;
+    target.denied_items.extend(other.denied_items);
+    target.task_ids.extend(other.task_ids);
+    target.results.extend(other.results);
+}
+
+async fn settle_download_tasks(app: &AppHandle, outcome: &mut ApplyOutcome) -> bool {
+    let task_ids: Vec<String> = outcome
+        .results
+        .iter()
+        .filter_map(|result| result.task_id.clone())
+        .collect();
+    if task_ids.is_empty() {
+        return true;
+    }
+
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(DOWNLOAD_SETTLE_TIMEOUT_MS);
+    loop {
+        let settled = {
+            let state = app.state::<AppHandleState>();
+            task_ids.iter().all(|task_id| {
+                state
+                    .tasks
+                    .get(task_id)
+                    .is_some_and(|task| task.status.is_terminal())
+            })
+        };
+        if settled || tokio::time::Instant::now() >= deadline {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(DOWNLOAD_SETTLE_POLL_MS)).await;
+    }
+
+    let mut failures: Vec<(String, FileUpdateItemStatus, String)> = Vec::new();
+    let all_terminal = {
+        let state = app.state::<AppHandleState>();
+        let mut all_terminal = true;
+        for result in &outcome.results {
+            let Some(task_id) = result.task_id.as_deref() else {
+                continue;
+            };
+            match state.tasks.get(task_id) {
+                None => all_terminal = false,
+                Some(task) if task.status.is_terminal() => {
+                    if task.status != cfms_core::DownloadTaskStatus::Completed {
+                        let error = task.error.clone().unwrap_or_else(|| {
+                            format!("Download ended with status {:?}", task.status)
+                        });
+                        failures.push((result.id.clone(), result.status, error));
+                    }
+                }
+                Some(_) => all_terminal = false,
+            }
+        }
+        all_terminal
+    };
+
+    for (id, previous, error) in failures {
+        if let Some(result) = outcome.results.iter_mut().find(|result| result.id == id)
+            && result.status == previous
+        {
+            result.status = FileUpdateItemStatus::Failed;
+            result.error = Some(error);
+        }
+        match previous {
+            FileUpdateItemStatus::Queued => outcome.queued = outcome.queued.saturating_sub(1),
+            FileUpdateItemStatus::Updated => outcome.updated = outcome.updated.saturating_sub(1),
+            _ => {}
+        }
+        outcome.failed += 1;
+    }
+
+    all_terminal
+}
+
+async fn commit_applied_changes(app: &AppHandle, summary: &str) -> Result<String, String> {
+    {
+        let state = app.state::<AppHandleState>();
+        crate::commands::browsing::download_git_init(app.clone(), state).await?;
+    }
+    let state = app.state::<AppHandleState>();
+    let message = format!("sync {}: {summary}", utc_timestamp());
+    crate::commands::browsing::download_git_commit(app.clone(), state, message).await
 }
 
 /// Queue the downloads in one plan, honouring the overwrite strategy.
@@ -1146,62 +1467,181 @@ async fn apply_items(
             .get(&item.id)
             .map(String::as_str)
             .unwrap_or(default_strategy);
-        if item.existed_locally {
-            match strategy {
-                "skip" => {
-                    outcome.skipped += 1;
-                    continue;
-                }
-                "backup_rename" => {
-                    backup_local_file(download_root, &item.path, &backup_suffix).await;
-                }
-                _ => {}
+        let result = apply_one_item(app, download_root, item, strategy, &backup_suffix).await;
+        match result.status {
+            FileUpdateItemStatus::Queued => outcome.queued += 1,
+            FileUpdateItemStatus::Updated => outcome.updated += 1,
+            FileUpdateItemStatus::Skipped => outcome.skipped += 1,
+            FileUpdateItemStatus::Denied => {
+                outcome.denied += 1;
+                outcome.denied_items.push(FileAutoCheckDeniedItem {
+                    id: item.id.clone(),
+                    title: item.title.clone(),
+                    path: item.path.clone(),
+                });
             }
+            FileUpdateItemStatus::Failed => outcome.failed += 1,
+            FileUpdateItemStatus::Current => {}
         }
+        if result.moved {
+            outcome.moved += 1;
+        }
+        if let Some(task_id) = &result.task_id {
+            outcome.task_ids.push(task_id.clone());
+        }
+        outcome.results.push(result);
+    }
+    outcome
+}
 
-        let queued = {
-            let state = app.state::<AppHandleState>();
-            crate::commands::browsing::enqueue_document_download(
-                app,
-                &state,
-                &item.id,
-                &item.path,
-                crate::commands::browsing::DownloadBatchMeta::default(),
-                true,
-            )
-            .await
-        };
-
-        match queued {
-            Ok(value) => {
-                if let Some(task_id) = value.get("task_id").and_then(serde_json::Value::as_str) {
-                    outcome.task_ids.push(task_id.to_string());
-                }
-                if item.existed_locally {
-                    outcome.updated += 1;
-                } else {
-                    outcome.queued += 1;
-                }
+async fn apply_one_item(
+    app: &AppHandle,
+    download_root: &Path,
+    item: &FileAutoCheckItem,
+    strategy: &str,
+    backup_suffix: &str,
+) -> FileUpdateItemResult {
+    let target_exists = local_file_exists(download_root, &item.path).await;
+    let migrated = if !target_exists {
+        match item.legacy_path.as_deref() {
+            Some(legacy) if local_file_exists(download_root, legacy).await => {
+                move_local_file(download_root, legacy, &item.path).await
             }
-            Err(error) => {
-                if is_document_access_denied(&error) {
-                    outcome.denied += 1;
-                    outcome.denied_items.push(FileAutoCheckDeniedItem {
-                        id: item.id.clone(),
-                        title: item.title.clone(),
-                        path: item.path.clone(),
-                    });
-                    // Mirror the refused document with a local stand-in, as the
-                    // interactive flow did, so it is not re-offered forever.
-                    let _ = ensure_local_placeholder(download_root, &item.path);
-                } else {
-                    outcome.failed += 1;
-                    tracing::warn!("File update download of {} failed: {error}", item.path);
+            _ => false,
+        }
+    } else {
+        false
+    };
+    let target_now = target_exists || migrated;
+    if target_now
+        && let Some(server_hash) = item.sha256.as_deref()
+        && local_document_hash(download_root, &item.path)
+            .await
+            .as_deref()
+            == Some(server_hash)
+    {
+        return FileUpdateItemResult {
+            id: item.id.clone(),
+            path: item.path.clone(),
+            status: FileUpdateItemStatus::Current,
+            task_id: None,
+            error: None,
+            moved: migrated,
+        };
+    }
+
+    let existed_locally = item.existed_locally || target_now;
+    if existed_locally {
+        match strategy {
+            "skip" => {
+                return FileUpdateItemResult {
+                    id: item.id.clone(),
+                    path: item.path.clone(),
+                    status: FileUpdateItemStatus::Skipped,
+                    task_id: None,
+                    error: None,
+                    moved: migrated,
+                };
+            }
+            "backup_rename" if target_now => {
+                backup_local_file(download_root, &item.path, backup_suffix).await;
+            }
+            _ => {}
+        }
+    }
+
+    let queued = {
+        let state = app.state::<AppHandleState>();
+        crate::commands::browsing::enqueue_document_download(
+            app,
+            &state,
+            &item.id,
+            &item.path,
+            crate::commands::browsing::DownloadBatchMeta::default(),
+            true,
+        )
+        .await
+    };
+
+    match queued {
+        Ok(value) => FileUpdateItemResult {
+            id: item.id.clone(),
+            path: item.path.clone(),
+            status: if existed_locally {
+                FileUpdateItemStatus::Updated
+            } else {
+                FileUpdateItemStatus::Queued
+            },
+            task_id: value
+                .get("task_id")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string),
+            error: None,
+            moved: migrated,
+        },
+        Err(error) => {
+            if is_document_access_denied(&error) {
+                // Mirror the refused document with a local stand-in, as the
+                // interactive flow did, so it is not re-offered forever.
+                let _ = ensure_local_placeholder(download_root, &item.path);
+                FileUpdateItemResult {
+                    id: item.id.clone(),
+                    path: item.path.clone(),
+                    status: FileUpdateItemStatus::Denied,
+                    task_id: None,
+                    error: Some(error),
+                    moved: migrated,
+                }
+            } else {
+                tracing::warn!("File update download of {} failed: {error}", item.path);
+                FileUpdateItemResult {
+                    id: item.id.clone(),
+                    path: item.path.clone(),
+                    status: FileUpdateItemStatus::Failed,
+                    task_id: None,
+                    error: Some(error),
+                    moved: migrated,
                 }
             }
         }
     }
-    outcome
+}
+
+async fn local_file_exists(download_root: &Path, relative: &str) -> bool {
+    let root = download_root.to_path_buf();
+    let relative = relative.to_string();
+    tokio::task::spawn_blocking(move || {
+        crate::commands::resolve_download_subdirectory(root, &relative)
+            .ok()
+            .is_some_and(|path| path.is_file())
+    })
+    .await
+    .unwrap_or(false)
+}
+
+async fn move_local_file(download_root: &Path, from: &str, to: &str) -> bool {
+    let root = download_root.to_path_buf();
+    let from = from.to_string();
+    let to = to.to_string();
+    tokio::task::spawn_blocking(move || -> Result<bool, String> {
+        let source = crate::commands::resolve_download_subdirectory(root.clone(), &from)?;
+        if !source.is_file() {
+            return Ok(false);
+        }
+        let target = crate::commands::resolve_download_subdirectory(root, &to)?;
+        if target.exists() {
+            return Ok(false);
+        }
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|error| format!("Failed to create download directory: {error}"))?;
+        }
+        std::fs::rename(&source, &target)
+            .map_err(|error| format!("Failed to migrate flattened download {from}: {error}"))?;
+        Ok(true)
+    })
+    .await
+    .is_ok_and(|result| result.unwrap_or(false))
 }
 
 /// Move an outdated local copy aside before the new revision replaces it.
@@ -1280,11 +1720,13 @@ fn make_download_path_with_title(path_parts: &[String], title: &str) -> String {
 }
 
 /// Mirror of the frontend's `makeDownloadPath`.
+///
+/// Each segment goes through the same sanitiser the final download path uses,
+/// so the path a check compares against is the path a download actually writes.
 fn make_download_path(parts: &[String]) -> String {
     let safe: Vec<String> = parts
         .iter()
-        .map(|part| sanitize_download_segment(part))
-        .filter(|part| !part.is_empty())
+        .map(|part| cfms_service::files::download_paths::sanitize_name(part))
         .collect();
     if safe.is_empty() {
         "download".to_string()
@@ -1293,24 +1735,46 @@ fn make_download_path(parts: &[String]) -> String {
     }
 }
 
-/// Mirror of the frontend's `sanitizeDownloadPathSegment`.
-fn sanitize_download_segment(part: &str) -> String {
-    let mut out = String::with_capacity(part.len());
-    let mut last_was_space = false;
-    for ch in part.chars() {
-        let replaced = matches!(ch, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
-            || ch.is_whitespace();
-        if replaced {
-            if !last_was_space {
-                out.push(' ');
-                last_was_space = true;
+/// The path an older build used for a nested document.
+///
+/// Before nested paths were preserved, the frontend built the relative path
+/// with its older, weaker sanitiser and then asked the backend for a flat file
+/// name, which mapped `/` to a space. Reconstruct that name so one migration
+/// pass can find and move those files.
+fn legacy_flat_download_path(path_parts: &[String], title: &str) -> Option<String> {
+    fn legacy_sanitize_segment(part: &str) -> String {
+        let mut out = String::with_capacity(part.len());
+        let mut last_was_space = false;
+        for ch in part.chars() {
+            let replaced = matches!(ch, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+                || ch.is_whitespace();
+            if replaced {
+                if !last_was_space {
+                    out.push(' ');
+                    last_was_space = true;
+                }
+                continue;
             }
-            continue;
+            out.push(ch);
+            last_was_space = false;
         }
-        out.push(ch);
-        last_was_space = false;
+        out.trim().to_string()
     }
-    out.trim().to_string()
+
+    let mut parts = path_parts.to_vec();
+    parts.push(title.to_string());
+    let safe: Vec<String> = parts
+        .iter()
+        .map(|part| legacy_sanitize_segment(part))
+        .filter(|part| !part.is_empty())
+        .collect();
+    let legacy = if safe.is_empty() {
+        "download".to_string()
+    } else {
+        safe.join("/")
+    };
+    let flat = cfms_service::files::download_paths::sanitize_name(&legacy);
+    (flat != make_download_path(&parts)).then_some(flat)
 }
 
 /// `<name>+YYYYMMDD-HHMMSS.bak`, the snapshot suffix the sync engine recognises.
@@ -1399,6 +1863,7 @@ mod tests {
                     path: format!("docs/{i}"),
                     sha256: None,
                     existed_locally: i % 2 == 0,
+                    legacy_path: None,
                 })
                 .collect(),
             ..Default::default()
@@ -1416,6 +1881,8 @@ mod tests {
     #[test]
     fn confirmed_plan_accepts_the_ui_payload() {
         let request: ApplyFileUpdatesRequest = serde_json::from_value(serde_json::json!({
+            "account": "alice",
+            "serverAddress": "wss://server.example",
             "items": [{
                 "id": "doc-1",
                 "title": "report.txt",
@@ -1429,6 +1896,11 @@ mod tests {
         }))
         .unwrap();
 
+        assert_eq!(request.account.as_deref(), Some("alice"));
+        assert_eq!(
+            request.server_address.as_deref(),
+            Some("wss://server.example")
+        );
         assert_eq!(request.items.len(), 1);
         assert!(request.items[0].existed_locally);
         assert_eq!(request.deletions, vec!["docs/old.txt"]);
@@ -1468,12 +1940,72 @@ mod tests {
         );
         assert_eq!(
             make_download_path(&["  spaced  ".to_string(), String::new()]),
-            "spaced"
+            "spaced/download"
         );
         assert_eq!(
             make_download_path_with_title(&["folder".to_string()], "x*y.txt"),
             "folder/x y.txt"
         );
+        assert_eq!(
+            make_download_path_with_title(&["folder".to_string()], "CON.txt"),
+            "folder/_CON.txt"
+        );
+        assert_eq!(make_download_path_with_title(&[], "name."), "name");
+        assert_eq!(make_download_path_with_title(&[], ".."), "download");
+    }
+
+    #[test]
+    fn legacy_flattened_paths_are_reconstructed() {
+        assert_eq!(
+            legacy_flat_download_path(&["folder".into()], "child.txt").as_deref(),
+            Some("folder child.txt")
+        );
+        assert_eq!(
+            legacy_flat_download_path(&["docs".into()], "CON.txt").as_deref(),
+            Some("docs CON.txt")
+        );
+        assert_eq!(
+            legacy_flat_download_path(&["docs".into()], "a/b").as_deref(),
+            Some("docs a b")
+        );
+        assert_eq!(legacy_flat_download_path(&[], "file.txt"), None);
+    }
+
+    #[tokio::test]
+    async fn legacy_flat_file_is_migrated_to_the_nested_path() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("folder child.txt"), b"data").unwrap();
+
+        assert!(move_local_file(root.path(), "folder child.txt", "folder/child.txt").await);
+        assert!(root.path().join("folder/child.txt").is_file());
+        assert!(!root.path().join("folder child.txt").exists());
+    }
+
+    #[test]
+    fn settings_notifications_are_consumed_once() {
+        let runtime = FileAutoCheckRuntime::new();
+        assert!(!runtime.take_settings_changed());
+        runtime.notify_settings_changed();
+        assert!(runtime.take_settings_changed());
+        assert!(!runtime.take_settings_changed());
+    }
+
+    #[test]
+    fn update_item_status_serializes_for_the_ui() {
+        let payload = serde_json::to_value(FileUpdateItemResult {
+            id: "doc-1".into(),
+            path: "docs/a.txt".into(),
+            status: FileUpdateItemStatus::Denied,
+            task_id: None,
+            error: Some("403".into()),
+            moved: true,
+        })
+        .unwrap();
+
+        assert_eq!(payload["status"], "denied");
+        assert_eq!(payload["moved"], true);
+        assert_eq!(payload["error"], "403");
+        assert!(payload.get("taskId").is_none());
     }
 
     #[test]
@@ -1519,11 +2051,13 @@ mod tests {
     fn interval_is_clamped_to_the_settings_bounds() {
         let settings = |minutes| AutoCheckSettings {
             username: "alice".to_string(),
+            server_address: "wss://server.example".to_string(),
             enabled: true,
             interval_minutes: minutes,
             auto_download: false,
             detect_on_startup: false,
             overwrite_strategy: "backup_rename".to_string(),
+            git_tracking: false,
         };
         assert_eq!(settings(0).interval_ms(), 5 * 60_000);
         assert_eq!(settings(1).interval_ms(), 5 * 60_000);

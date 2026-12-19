@@ -225,7 +225,7 @@ pub(crate) async fn enqueue_document_download(
     task.batch_estimated_total = batch.batch_estimated_total;
     let task_id = task.task_id.clone();
     let display_filename = task.filename.clone();
-    super::downloads::enqueue_download_task(&state, &identity, &task).await?;
+    super::downloads::enqueue_download_task(state, &identity, &task).await?;
 
     Ok(serde_json::json!({
         "task_id": task_id,

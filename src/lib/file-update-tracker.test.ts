@@ -9,10 +9,6 @@ vi.mock('#lib/api/settings.ts', () => ({
   getSetting: sharedSettings.get,
   setSetting: sharedSettings.set,
 }));
-vi.mock('#lib/sync-all.svelte.ts', () => ({
-  readLocalDocumentStates: vi.fn(),
-}));
-
 import { fileUpdateTracker } from './file-update-tracker.svelte';
 import type { ExtensionCheckHistoryRecord, FileAutoCheckReport } from './file-auto-check';
 
@@ -238,6 +234,7 @@ describe('background check reports', () => {
   function report(overrides: Partial<FileAutoCheckReport> = {}): FileAutoCheckReport {
     return {
       account: 'alice',
+      serverAddress: 'wss://server.example',
       checkedAt: 1_000,
       nextCheckAt: 2_000,
       outdated: 1,
@@ -245,14 +242,23 @@ describe('background check reports', () => {
       dirs: 1,
       docs: 1,
       items: [
-        { id: 'doc-1', title: 'a.txt', path: 'a.txt', sha256: 'HASH', existedLocally: false },
+        {
+          id: 'doc-1',
+          title: 'a.txt',
+          path: 'a.txt',
+          sha256: 'HASH',
+          existedLocally: false,
+        },
       ],
       autoDownload: false,
       deletions: [],
       deleted: 0,
+      deletionsApplied: false,
       downloaded: 0,
       downloadFailed: 0,
       skipped: 0,
+      moved: 0,
+      results: [],
       ...overrides,
     };
   }
@@ -311,10 +317,40 @@ describe('background check reports', () => {
       autoDownload: true,
       downloaded: 1,
       items: [{ id: 'doc-2', title: 'b.txt', path: 'b.txt', sha256: 'HASH', existedLocally: true }],
+      results: [{ id: 'doc-2', path: 'b.txt', status: 'updated', moved: false }],
     }));
 
     expect(fileUpdateTracker.pendingUpdates).toEqual([]);
     expect(fileUpdateTracker.pendingDeletions).toEqual([]);
+  });
+
+  it('keeps failed, skipped and denied items in the pending queue', () => {
+    const item = (id: string) => ({
+      id,
+      title: `${id}.txt`,
+      path: `${id}.txt`,
+      sha256: 'HASH',
+      existedLocally: true,
+    });
+    fileUpdateTracker.applyAutoCheckReport(report({
+      autoDownload: true,
+      items: [item('failed'), item('skipped'), item('denied'), item('updated')],
+      results: [
+        { id: 'failed', path: 'failed.txt', status: 'failed', error: 'boom', moved: false },
+        { id: 'skipped', path: 'skipped.txt', status: 'skipped', moved: false },
+        { id: 'denied', path: 'denied.txt', status: 'denied', moved: false },
+        { id: 'updated', path: 'updated.txt', status: 'updated', moved: false },
+      ],
+      deletions: ['gone.txt'],
+      deletionsApplied: false,
+    }));
+
+    expect([...fileUpdateTracker.pendingUpdates].map((entry) => entry.id)).toEqual([
+      'failed',
+      'skipped',
+      'denied',
+    ]);
+    expect(fileUpdateTracker.pendingDeletions).toEqual(['gone.txt']);
   });
 
   it('applies each report once', () => {
@@ -323,13 +359,32 @@ describe('background check reports', () => {
     expect(fileUpdateTracker.checkHistory).toHaveLength(1);
   });
 
-  it('only shows the schedule for another account, never its history', () => {
+  it('ignores a report for another account, including its schedule', () => {
     const applied = fileUpdateTracker.applyAutoCheckReport(report({ account: 'bob' }));
 
     expect(applied).toBe(false);
     expect(fileUpdateTracker.checkHistory).toHaveLength(0);
     expect(fileUpdateTracker.pendingUpdates).toEqual([]);
-    expect(fileUpdateTracker.nextCheckTime).toBe(2_000);
+    expect(fileUpdateTracker.nextCheckTime).toBe(0);
+  });
+
+  it('ignores the same username reported from another server', () => {
+    const applied = fileUpdateTracker.applyAutoCheckReport(
+      report({ serverAddress: 'wss://other.example' }),
+    );
+
+    expect(applied).toBe(false);
+    expect(fileUpdateTracker.checkHistory).toHaveLength(0);
+  });
+
+  it('drops pending work when the account scope changes', () => {
+    fileUpdateTracker.applyManualCheckReport(report());
+    expect(fileUpdateTracker.pendingUpdates).toHaveLength(1);
+
+    fileUpdateTracker.useAccountScope(scopeFor('wss://server.example', 'bob'));
+
+    expect(fileUpdateTracker.pendingUpdates).toEqual([]);
+    expect(fileUpdateTracker.pendingDeletions).toEqual([]);
   });
 
   describe('extension check records', () => {
@@ -339,6 +394,7 @@ describe('background check reports', () => {
         extensionId: 'ext.sync',
         taskId: 'task-1',
         account: 'alice',
+        serverAddress: 'wss://server.example',
         checkedAt: 5_000,
         noUpdates: false,
         scope: { kind: 'folder', folderPath: 'docs' },
@@ -387,8 +443,11 @@ describe('background check reports', () => {
       expect(entry.scopePath).toBeUndefined();
     });
 
-    it('ignores another account or an unknown schema', () => {
+    it('ignores another account, server or schema', () => {
       expect(fileUpdateTracker.addExtensionCheckHistory(record({ account: 'bob' }))).toBe(false);
+      expect(fileUpdateTracker.addExtensionCheckHistory(
+        record({ serverAddress: 'wss://other.example' }),
+      )).toBe(false);
       expect(fileUpdateTracker.addExtensionCheckHistory(
         { ...record(), schemaVersion: 2 } as unknown as ExtensionCheckHistoryRecord,
       )).toBe(false);

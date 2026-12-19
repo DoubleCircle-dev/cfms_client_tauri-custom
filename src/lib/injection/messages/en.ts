@@ -161,7 +161,6 @@ export const customEn = {
     checkHistoryAccessRulesItemsTitle: 'Items with updated access rules',
     checkHistoryMerged: '{count} checks with no changes',
     autoSyncStarted: 'Server changes detected, auto-syncing all files…',
-    autoDownloadBusy: 'Another sync is already running; the pending queue was kept so you can confirm later.',
     autoSyncCompleted: 'Auto-sync complete: {downloaded} downloaded, {updated} updated, {moved} moved, {deleted} deleted.',
   },
   notifications: {

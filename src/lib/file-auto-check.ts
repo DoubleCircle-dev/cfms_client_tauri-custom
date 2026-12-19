@@ -31,6 +31,8 @@ export interface ExtensionCheckHistoryRecord {
   extensionId: string;
   taskId: string | null;
   account: string;
+  /** Server the check ran against. */
+  serverAddress: string;
   /** Unix milliseconds. */
   checkedAt: number;
   /** `true` when nothing was found outdated. */
@@ -60,12 +62,35 @@ export interface FileAutoCheckItem {
   sha256: string | null;
   /** `true` when a local file already occupies `path` (a replacement). */
   existedLocally: boolean;
+  /** Old flattened path used before nested download paths were preserved. */
+  legacyPath?: string;
+}
+
+export type FileUpdateItemStatus =
+  | 'queued'
+  | 'updated'
+  | 'skipped'
+  | 'denied'
+  | 'failed'
+  | 'current';
+
+/** Outcome of one item in an applied plan. */
+export interface FileUpdateItemResult {
+  id: string;
+  path: string;
+  status: FileUpdateItemStatus;
+  taskId?: string;
+  error?: string;
+  /** The item's legacy flattened file was moved to its current path. */
+  moved: boolean;
 }
 
 /** Result of one background check. */
 export interface FileAutoCheckReport {
   /** Account the check ran for. */
   account: string;
+  /** Server the check ran against. */
+  serverAddress: string;
   checkedAt: number;
   nextCheckAt: number;
   outdated: number;
@@ -78,6 +103,12 @@ export interface FileAutoCheckReport {
   items: FileAutoCheckItem[];
   deletions: string[];
   deleted: number;
+  /** Whether `deletions` were already handled by the automatic run. */
+  deletionsApplied: boolean;
+  /** Local files moved from an old flattened path to the current path. */
+  moved: number;
+  /** Per-document outcomes of the automatic application, when it ran. */
+  results: FileUpdateItemResult[];
   /** Whether "download updates immediately" was enabled for this run. */
   autoDownload: boolean;
   downloaded: number;
@@ -99,6 +130,10 @@ export interface FileAutoCheckState {
 
 /** A check plan the user confirmed in the interactive flow. */
 export interface ApplyFileUpdatesRequest {
+  /** Account that produced this plan. */
+  account: string;
+  /** Server that produced this plan. */
+  serverAddress: string;
   items: FileAutoCheckItem[];
   deletions: string[];
   /** Per-document overwrite decisions from the conflict dialog. */
@@ -115,6 +150,9 @@ export interface FileUpdateApplyResult {
   denied: number;
   failed: number;
   deleted: number;
+  moved: number;
+  /** Per-document outcomes of this application. */
+  results: FileUpdateItemResult[];
   /** Download task IDs created by the run. */
   taskIds: string[];
 }

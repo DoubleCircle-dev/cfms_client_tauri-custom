@@ -183,6 +183,7 @@ contract (`schemaVersion: 1`):
 | --- | --- |
 | `extensionId`, `taskId` | Originating extension and, when known, scheduled task |
 | `account` | Account the check ran for; other accounts' records are ignored |
+| `serverAddress` | Server the check ran against; records for another server are ignored |
 | `checkedAt` | Completion time, Unix milliseconds |
 | `noUpdates` | `true` when nothing was outdated |
 | `scope` | `{ kind: "all" \| "folder", folderPath }` |
