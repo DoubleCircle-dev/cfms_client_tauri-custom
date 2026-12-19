@@ -361,7 +361,7 @@ export async function ensureDownloadFolderPlaceholder(
  * cancelled confirm must leave the download root and the caller's queue exactly
  * as they were.
  */
-async function defaultConflictResolver(
+export async function resolveConflictStrategies(
   conflicts: readonly ConflictItem[],
 ): Promise<ReadonlyMap<string, SyncOverwriteStrategy> | null> {
   const result = await dialogStore.resolveConflicts<SyncOverwriteStrategy>({
@@ -438,6 +438,24 @@ async function commitSyncSnapshot(summary: string): Promise<boolean | null> {
     console.warn('%c[cfms:sync] Git tracking skipped:', 'color:#ffb74d', gitErr);
     return null;
   }
+}
+
+/**
+ * Wait for the downloads a native update application queued, then record the
+ * result in the download-root Git repository when tracking is enabled.
+ *
+ * The manual update flow confirms its plan through the backend (the same
+ * executor the background service uses); this keeps the UI-specific parts —
+ * waiting for bytes and the optional snapshot commit — on the frontend.
+ */
+export async function finalizeAppliedFileUpdates(
+  taskIds: Iterable<string>,
+  summary: string,
+): Promise<boolean> {
+  await waitForActiveDownloads(new Set(taskIds));
+  const hasGit = await resolveGitTracking();
+  if (!hasGit) return false;
+  return (await commitSyncSnapshot(summary)) === true;
 }
 
 /**
@@ -925,7 +943,7 @@ export async function syncFiles(options: SyncOptions = {}): Promise<SyncAllResul
       if (conflicting.length === 0) {
         strategy = 'backup_rename';
       } else {
-        const resolve = options.resolveConflicts ?? defaultConflictResolver;
+        const resolve = options.resolveConflicts ?? resolveConflictStrategies;
         perDocument = await resolve(conflicting.map(d => ({ docId: d.docId, path: d.path })));
         if (perDocument === null) return { ...emptyResult(), cancelled: true };
         // A run that resolved per file still needs an answer for the files that
@@ -1159,7 +1177,7 @@ function backupSuffixFor(): string {
 }
 
 /** Wait until every newly queued task and all active downloads have settled. */
-function waitForActiveDownloads(
+export function waitForActiveDownloads(
   taskIds: ReadonlySet<string> = new Set(),
   maxWaitMs = 300_000,
 ): Promise<void> {

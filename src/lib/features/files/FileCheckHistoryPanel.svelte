@@ -1,15 +1,22 @@
 <script lang="ts">
   import { _ as t } from 'svelte-i18n';
-  import { listDirectory } from '#lib/api.ts';
-  import type { SyncOverwriteStrategy } from '#lib/api/settings.ts';
   import { dialogStore } from '#lib/shared/ui/dialogs.svelte.ts';
   import Icon from '#lib/shared/ui/Icon.svelte';
   import { serverStateStore } from '#lib/features/connection/connection-state.svelte.ts';
   import { notificationStore } from '#lib/shared/notifications/notifications.svelte.ts';
-  import { fileUpdateTracker, type CheckHistoryEntry, type CheckHistoryItemKind, type PendingUpdateItem } from '#lib/file-update-tracker.svelte.ts';
+  import { fileUpdateTracker, type CheckHistoryEntry, type CheckHistoryItemKind } from '#lib/file-update-tracker.svelte.ts';
   import { buildCheckHistoryRows } from '#lib/file-check-history-rows.ts';
   import { serializeCheckHistoryCsv } from '#lib/file-check-history-export.ts';
-  import { makeDownloadPath, syncAllCoordinator, syncFiles } from '#lib/sync-all.svelte.ts';
+  import {
+    applyFileUpdates,
+    checkFileUpdates,
+    type FileUpdateApplyResult,
+  } from '#lib/file-auto-check.ts';
+  import {
+    finalizeAppliedFileUpdates,
+    resolveConflictStrategies,
+    syncAllCoordinator,
+  } from '#lib/sync-all.svelte.ts';
   import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
 
   let { accountName }: { accountName: string } = $props();
@@ -122,7 +129,7 @@
   }
 
   async function triggerCheck() {
-    if (checkBusy) return;
+    if (checkBusy || queueBusy) return;
     checkBusy = true;
     try {
       await detectAndQueueServerChanges();
@@ -135,54 +142,85 @@
   }
 
   async function detectAndQueueServerChanges() {
-    const changed = new Map<string, PendingUpdateItem>();
-    const result = await fileUpdateTracker.recursiveCheck(
-      (id) => listDirectory(id),
-      null,
-      20,
-      200,
-      ({ pathParts, outdated }) => {
-        for (const document of outdated) {
-          changed.set(document.id, {
-            id: document.id,
-            title: document.title,
-            path: [...pathParts, document.title].join('/'),
-            downloadPath: makeDownloadPath([...pathParts, document.title]),
-            sha256: document.sha256,
-          });
-        }
-      },
-    );
-    fileUpdateTracker.replacePendingSyncPlan([...changed.values()], result.deletions);
+    const report = await checkFileUpdates();
+    fileUpdateTracker.applyManualCheckReport(report);
 
     const parts: string[] = [];
-    if (result.outdated > 0) {
-      parts.push($t('files.checkHistoryUpdates', { values: { count: result.outdated } }));
+    if (report.outdated > 0) {
+      parts.push($t('files.checkHistoryUpdates', { values: { count: report.outdated } }));
     }
-    if (result.denied > 0) {
-      parts.push($t('files.checkHistoryDenied', { values: { count: result.denied } }));
+    if (report.denied > 0) {
+      parts.push($t('files.checkHistoryDenied', { values: { count: report.denied } }));
     }
-    if (result.deletions.length > 0) {
-      parts.push($t('files.serverChangesDeletedFiles', { values: { count: result.deletions.length } }));
+    if ((report.deletions?.length ?? 0) > 0) {
+      parts.push($t('files.serverChangesDeletedFiles', { values: { count: report.deletions.length } }));
     }
     if (parts.length > 0) {
       notificationStore.info($t('files.serverChangesDetected', { values: { changes: parts.join(', ') } }), 5000);
     } else {
       notificationStore.success($t('files.noChangesDetected'), 2500);
     }
-    return result.outdated;
+    return report.outdated;
   }
 
-  async function confirmQueuedUpdates(strategy?: SyncOverwriteStrategy) {
+  function applySummary(result: FileUpdateApplyResult) {
+    const parts: string[] = [];
+    if (result.queued > 0) parts.push(`+${result.queued}`);
+    if (result.updated > 0) parts.push(`~${result.updated}`);
+    if (result.deleted > 0) parts.push(`-${result.deleted}`);
+    return parts.join(' ');
+  }
+
+  function notifyApplyResult(result: FileUpdateApplyResult) {
+    if (result.queued + result.updated + result.deleted > 0) {
+      notificationStore.success(
+        $t('files.syncCompleted', {
+          values: {
+            downloaded: result.queued,
+            updated: result.updated,
+            moved: 0,
+            deleted: result.deleted,
+          },
+        }),
+        5000,
+      );
+    } else if (result.failed > 0) {
+      notificationStore.warning(
+        $t('files.syncApplyFailed', { values: { count: result.failed } }),
+        5000,
+      );
+    } else if (result.denied > 0) {
+      notificationStore.warning(
+        $t('files.syncAllDenied', { values: { count: result.denied } }),
+        5000,
+      );
+    } else {
+      notificationStore.info($t('files.noChangesDetected'), 2500);
+    }
+  }
+
+  async function confirmQueuedUpdates() {
     if (queueBusy || (pendingUpdates.length === 0 && pendingDeletions.length === 0)) return;
-    if (syncAllCoordinator.busy) {
+    if (checkBusy) return;
+    if (!syncAllCoordinator.acquire()) {
       notificationStore.info($t('files.autoDownloadBusy'), 4000);
       return;
     }
 
     queueBusy = true;
     try {
-      if (pendingDeletions.length > 0 && strategy === undefined) {
+      const conflicts = pendingUpdates.filter((item) => item.existedLocally);
+      let strategies: Record<string, string> = {};
+      if (conflicts.length > 0) {
+        const resolved = await resolveConflictStrategies(
+          conflicts.map((item) => ({ docId: item.id, path: item.downloadPath })),
+        );
+        if (!resolved) return;
+        strategies = Object.fromEntries(resolved);
+      }
+
+      let deleteStale = false;
+      if (pendingDeletions.length > 0) {
         const confirmed = await dialogStore.confirm({
           title: $t('files.syncDeleteTitle'),
           message: $t('files.syncDeleteMessage', { values: { count: pendingDeletions.length } }),
@@ -191,32 +229,32 @@
           danger: true,
         });
         if (!confirmed) return;
+        deleteStale = true;
       }
 
-      const result = await syncFiles({
-        queue: pendingUpdates.map((item) => ({
-          docId: item.id,
+      const result = await applyFileUpdates({
+        items: pendingUpdates.map((item) => ({
+          id: item.id,
+          title: item.title,
           path: item.downloadPath,
-          sha256: item.sha256,
+          sha256: item.sha256 ?? null,
+          existedLocally: item.existedLocally,
         })),
-        stagedDeletions: pendingDeletions,
-        confirmDeletes: false,
-        overwriteStrategy: strategy,
-        onStatus: (message, level) =>
-          level === 'warning'
-            ? notificationStore.warning(message, 5000)
-            : notificationStore.success(message, 5000),
+        deletions: pendingDeletions,
+        strategies,
+        deleteStale,
       });
-      if (result.cancelled || result.failed) return;
 
-      fileUpdateTracker.clearPendingUpdates();
-      if (!result.changed && strategy !== undefined) {
-        notificationStore.info($t('files.noChangesDetected'), 3000);
+      if (result.queued + result.updated + result.deleted > 0) {
+        await finalizeAppliedFileUpdates(result.taskIds, applySummary(result));
       }
+      fileUpdateTracker.clearPendingUpdates();
+      notifyApplyResult(result);
     } catch (error) {
       notificationStore.error(formatUserFacingError(error), 4000);
     } finally {
       queueBusy = false;
+      syncAllCoordinator.release();
     }
   }
 </script>
@@ -235,15 +273,15 @@
       {/if}
     </div>
     <div class="check-history-actions">
-      <button type="button" class="check-history-action" onclick={triggerCheck} disabled={checkBusy}>
+      <button type="button" class="check-history-action" onclick={triggerCheck} disabled={checkBusy || queueBusy}>
         <Icon name="arrowClockwise" size="16px" />
         {$t('files.checkFileUpdates')}
       </button>
       <button
         type="button"
         class="check-history-action"
-        onclick={() => confirmQueuedUpdates()}
-        disabled={queueBusy || (pendingUpdates.length === 0 && pendingDeletions.length === 0)}
+        onclick={confirmQueuedUpdates}
+        disabled={queueBusy || checkBusy || (pendingUpdates.length === 0 && pendingDeletions.length === 0)}
       >
         <Icon name="arrowDownload" size="16px" />
         {$t('files.confirmQueuedUpdates')} ({pendingUpdates.length + pendingDeletions.length})

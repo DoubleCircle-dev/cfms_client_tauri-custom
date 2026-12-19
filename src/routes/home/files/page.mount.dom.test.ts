@@ -378,7 +378,12 @@ describe('files page', () => {
     await waitFor(() => {
       expect(mocks.openDownloadedDocument).toHaveBeenCalledExactlyOnceWith('readme-document');
     });
-    expect(mocks.getDocument).toHaveBeenCalledExactlyOnceWith('doc-1', 'readme-document');
+    expect(mocks.getDocument).toHaveBeenCalledExactlyOnceWith(
+      'doc-1',
+      'readme-document',
+      undefined,
+      true,
+    );
   });
 
   it('reuses and cancels an active transfer while opening a document', async () => {

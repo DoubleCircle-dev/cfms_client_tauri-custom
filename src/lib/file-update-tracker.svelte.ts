@@ -7,21 +7,10 @@
 // (stale) for visual indicators.
 
 import type { ServerDirectoryEntry, ServerDocumentEntry } from '#lib/api.ts';
-import { checkDownloadsExist, deleteDownloadFile, listDownloadFiles } from '#lib/api/files.ts';
 import { getSetting, setSetting } from '#lib/api/settings.ts';
-import { isDocumentAccessDenied } from '#lib/api/server-errors.ts';
 import { browserPreviewMode, isTauriRuntime } from '#lib/tauri-runtime.ts';
 import { rebaseFileAutoCheckSchedule, type ExtensionCheckHistoryRecord, type FileAutoCheckReport } from '#lib/file-auto-check.ts';
-import {
-  DENIED_FOLDER_MARKER_FILENAME,
-  EMPTY_FOLDER_MARKER_FILENAME,
-  FOLDER_HOLDUP_MARKER_FILENAME,
-  commitPendingFolderHistoryChanges,
-  ensureDownloadFolderPlaceholder,
-  makeDownloadPath,
-  recordFolderHistoryMarker,
-  readLocalDocumentStates,
-} from '#lib/sync-all.svelte.ts';
+import { readLocalDocumentStates } from '#lib/sync-all.svelte.ts';
 
 /** How long (in ms) an item stays flagged as "recently updated" before the indicator fades. */
 const UPDATE_VISIBILITY_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -117,12 +106,6 @@ export interface CheckHistoryScope {
   username: string | null | undefined;
 }
 
-interface KnownAccessState {
-  status: 'accessible' | 'denied';
-  title: string;
-  path: string;
-}
-
 /** Optional extension-check fields of a persisted history entry. */
 function parseExtensionMeta(
   it: Record<string, unknown>,
@@ -168,27 +151,8 @@ export interface PendingUpdateItem {
   /** Destination inside the download root (sanitised) — the actual write target. */
   downloadPath: string;
   sha256?: string | null;
-}
-
-function heldFoldersFromPaths(paths: readonly string[]): Set<string> {
-  return new Set(
-    paths
-      .map(path => path.replace(/\\/g, '/'))
-      .filter(path => path === FOLDER_HOLDUP_MARKER_FILENAME || path.endsWith(`/${FOLDER_HOLDUP_MARKER_FILENAME}`))
-      .map(path => path === FOLDER_HOLDUP_MARKER_FILENAME
-        ? ''
-        : path.slice(0, -FOLDER_HOLDUP_MARKER_FILENAME.length - 1)),
-  );
-}
-
-function isPathHeld(path: string, heldFolders: ReadonlySet<string>): boolean {
-  const normalizedPath = path.replace(/\\/g, '/');
-  for (const folder of heldFolders) {
-    if (folder === '' || normalizedPath === folder || normalizedPath.startsWith(`${folder}/`)) {
-      return true;
-    }
-  }
-  return false;
+  /** A local file already occupies `downloadPath`; the user may need to choose an overwrite policy. */
+  existedLocally: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -227,9 +191,6 @@ class FileUpdateTracker {
   private historyLimitByKey = new Map<string, number>();
   private historyLimitLoads = new Map<string, Promise<number>>();
   private historyWrite: Promise<void> = Promise.resolve();
-  private accessStateByHistoryKey = new Map<string, Map<string, KnownAccessState>>();
-  private accessStateLoads = new Map<string, Promise<void>>();
-  private accessStateLoadFailures = new Set<string>();
 
   checkHistory = $state<CheckHistoryEntry[]>([]);
   checkHistoryLimit = $state(DEFAULT_CHECK_HISTORY_LIMIT);
@@ -270,9 +231,9 @@ class FileUpdateTracker {
   /**
    * Rebase the countdown after a manual check.
    *
-   * A manual check runs here, not in the service, so the timer has to be told —
-   * otherwise it would fire its own check moments later. The new schedule comes
-   * back through `FILE_AUTO_CHECK_SCHEDULE_EVENT`.
+   * A manual check runs through the shared service, but it does not itself move
+   * the timer — otherwise the scheduler would fire its own check moments later.
+   * The new schedule comes back through `FILE_AUTO_CHECK_SCHEDULE_EVENT`.
    */
   resetPollingCountdown() {
     if (!isTauriRuntime()) {
@@ -324,15 +285,31 @@ class FileUpdateTracker {
    */
   applyAutoCheckReport(report: FileAutoCheckReport): boolean {
     this.applySchedule({ lastCheckAt: report.checkedAt, nextCheckAt: report.nextCheckAt });
+    return this.applyCheckReport(report, true);
+  }
 
+  /**
+   * Apply a report from the interactive check.
+   *
+   * The manual flow never moves the background timer itself — the caller
+   * rebases it explicitly — and it must not mark files as "recently updated"
+   * before the user has confirmed and downloaded them.
+   */
+  applyManualCheckReport(report: FileAutoCheckReport): boolean {
+    return this.applyCheckReport(report, false);
+  }
+
+  private applyCheckReport(report: FileAutoCheckReport, markUpdated: boolean): boolean {
     if (!this.historyKey || !this.historyKey.endsWith(`:${encodeURIComponent(report.account)}`)) {
       return false;
     }
     if (report.checkedAt <= this.appliedReportAt) return false;
     this.appliedReportAt = report.checkedAt;
 
-    for (const item of report.items) {
-      this.markUpdated(item.id, 'document');
+    if (markUpdated) {
+      for (const item of report.items) {
+        this.markUpdated(item.id, 'document');
+      }
     }
 
     this.addCheckHistory({
@@ -360,230 +337,13 @@ class FileUpdateTracker {
         path: item.path,
         downloadPath: item.path,
         sha256: item.sha256,
+        existedLocally: item.existedLocally,
       })), report.deletions ?? []);
     } else {
       this.clearPendingUpdates();
     }
 
     return true;
-  }
-
-  // =========================================================================
-  // Shared recursive check (manual button, devtool)
-  // =========================================================================
-
-  /**
-   * Recursively walk the directory tree starting from `dirId` (null = root).
-   *
-   * Each level is checked two ways:
-   *
-   *  * against the previous in-session listing (`compareSnapshot`) — only ever
-   *    drives the "recently updated" indicators, since those snapshots live in
-   *    memory and start empty on every page load;
-   *  * against the local download root — this is what "are there updates?" is
-   *    really asking, and what `outdated` reports.
-   *
-   * `listFn` should be the `listDirectory` API function.
-   * `maxDepth` controls recursion depth (default 20).
-   * `delayMs` throttles between requests (default 200).
-   */
-  async recursiveCheck(
-    listFn: (id: string | null) => Promise<{ folders: ServerDirectoryEntry[]; documents: ServerDocumentEntry[] }>,
-    dirId: string | null = null,
-    maxDepth = 20,
-    delayMs = 200,
-    onDirectoryDiff?: (ctx: {
-      directoryId: string | null;
-      pathParts: string[];
-      documents: ServerDocumentEntry[];
-      /** Movement since the previous in-session listing. Indicators only. */
-      diff: PollChangeResult;
-      /** Server documents missing locally or superseded by a newer revision. */
-      outdated: ServerDocumentEntry[];
-      /** Documents the server refuses to hand over. */
-      denied: ServerDocumentEntry[];
-    }) => void,
-  ): Promise<{ outdated: number; denied: number; dirs: number; docs: number; deletions: string[] }> {
-    if (this.historyKey) await this.historyLoads.get(this.historyKey);
-    await this.loadAccessStates();
-    const localFiles = (await listDownloadFiles()).map(path => path.replace(/\\/g, '/'));
-    const heldFolders = heldFoldersFromPaths(localFiles);
-    const serverPaths = new Set<string>();
-    const walkedDirs = new Set<string>();
-    const failedDirs = new Set<string>();
-    let outdatedDocs = 0;
-    let deniedItems = 0;
-    let checkedDirs = 0;
-    let checkedDocs = 0;
-    const findings: CheckHistoryItem[] = [];
-    let hidden = 0;
-    let revoked = 0;
-    let restored = 0;
-    const record = (id: string, title: string, path: string, kind: CheckHistoryItemKind) => {
-      if (kind === 'access_revoked') revoked += 1;
-      if (kind === 'access_restored') restored += 1;
-      if (findings.length < CHECK_HISTORY_ITEM_MAX) {
-        findings.push({ id, title, path, kind });
-      } else {
-        hidden += 1;
-      }
-    };
-
-    const walk = async (id: string | null, depth: number, pathParts: string[]): Promise<void> => {
-      if (depth > maxDepth) return;
-      const directoryPath = makeDownloadPath(pathParts);
-      if (isPathHeld(directoryPath, heldFolders)) return;
-      await new Promise((r) => setTimeout(r, delayMs));
-      let resp: { folders: ServerDirectoryEntry[]; documents: ServerDocumentEntry[] };
-      try {
-        resp = await listFn(id);
-      } catch (err) {
-        const path = directoryPath;
-        failedDirs.add(path);
-        if (pathParts.length === 0) throw err;
-        if (pathParts.length > 0 && isDocumentAccessDenied(err)) {
-          const title = pathParts[pathParts.length - 1];
-          await ensureDownloadFolderPlaceholder(path, DENIED_FOLDER_MARKER_FILENAME);
-          serverPaths.add(`${path}/${DENIED_FOLDER_MARKER_FILENAME}`);
-          deniedItems += 1;
-          const itemId = `folder:${id}`;
-          const previous = this.knownAccessState(itemId);
-          record(itemId, title, path, previous?.status === 'accessible' ? 'access_revoked' : 'denied');
-          this.setKnownAccessState(itemId, { status: 'denied', title, path });
-        }
-        return;
-      }
-
-      walkedDirs.add(directoryPath);
-      const diff = this.compareSnapshot(id, resp.folders, resp.documents);
-      if (pathParts.length > 0) {
-        const folderId = `folder:${id}`;
-        const previousFolderState = this.knownAccessState(folderId);
-        if (previousFolderState?.status === 'denied') {
-          record(folderId, pathParts[pathParts.length - 1], directoryPath, 'access_restored');
-        }
-        this.setKnownAccessState(folderId, {
-          status: 'accessible',
-          title: pathParts[pathParts.length - 1],
-          path: directoryPath,
-        });
-        const deniedMarker = `${directoryPath}/${DENIED_FOLDER_MARKER_FILENAME}`;
-        const emptyMarker = `${directoryPath}/${EMPTY_FOLDER_MARKER_FILENAME}`;
-        try {
-          const existingMarkers = await checkDownloadsExist([deniedMarker, emptyMarker]);
-          if (existingMarkers.includes(deniedMarker)) {
-            if (await deleteDownloadFile(deniedMarker)) {
-              recordFolderHistoryMarker(`* folder permission restored: ${directoryPath}`);
-            }
-          }
-          if (
-            existingMarkers.includes(emptyMarker)
-            && (resp.folders.length > 0 || resp.documents.length > 0)
-          ) {
-            await deleteDownloadFile(emptyMarker);
-          }
-        } catch (err) {
-          console.warn(`[cfms:check] Could not reconcile folder markers for ${directoryPath}:`, err);
-        }
-      }
-
-      const outdated: ServerDocumentEntry[] = [];
-      const denied: ServerDocumentEntry[] = [];
-      for (const document of resp.documents) {
-        serverPaths.add(makeDownloadPath([...pathParts, document.title]));
-      }
-      try {
-        for (const state of await readLocalDocumentStates(resp.documents, pathParts)) {
-          const path = makeDownloadPath([...pathParts, state.doc.title]);
-          if (state.isCurrent) continue;
-          outdated.push(state.doc);
-          record(
-            state.doc.id,
-            state.doc.title,
-            path,
-            state.mismatched ? 'modified' : state.existsLocally ? 'unverifiable' : 'added',
-          );
-        }
-      } catch (err) {
-        // Never guess: a directory we could not verify contributes nothing, and
-        // says so, rather than reporting a phantom pile of updates.
-        console.warn(
-          `[cfms:check] Could not read local state for ${pathParts.join('/') || '/'}:`,
-          err,
-        );
-      }
-      outdatedDocs += outdated.length;
-      deniedItems += denied.length;
-
-      onDirectoryDiff?.({
-        directoryId: id,
-        pathParts,
-        documents: resp.documents,
-        diff,
-        outdated,
-        denied,
-      });
-
-      if (pathParts.length > 0 && resp.folders.length === 0 && resp.documents.length === 0) {
-        const directoryPath = makeDownloadPath(pathParts);
-        await ensureDownloadFolderPlaceholder(
-          directoryPath,
-          EMPTY_FOLDER_MARKER_FILENAME,
-        );
-        serverPaths.add(`${directoryPath}/${EMPTY_FOLDER_MARKER_FILENAME}`);
-      }
-
-      checkedDirs += resp.folders.length;
-      checkedDocs += resp.documents.length;
-      for (const f of resp.folders) {
-        await walk(f.id, depth + 1, [...pathParts, f.name]);
-      }
-    };
-
-    await walk(dirId, 0, []);
-    const deletions: string[] = [];
-    for (const localPath of localFiles) {
-      if (
-        localPath === '.git'
-        || localPath.startsWith('.git/')
-        || localPath === '.gitignore'
-        || localPath.endsWith(`/${FOLDER_HOLDUP_MARKER_FILENAME}`)
-        || isPathHeld(localPath, heldFolders)
-        || serverPaths.has(localPath)
-        || /\+\d{8}-\d{6}(\.bak)?$/.test(localPath)
-      ) {
-        continue;
-      }
-      let parent = localPath.includes('/')
-        ? localPath.slice(0, localPath.lastIndexOf('/'))
-        : 'download';
-      let canConfirmMissing = false;
-      while (true) {
-        if (failedDirs.has(parent)) break;
-        if (walkedDirs.has(parent)) {
-          canConfirmMissing = true;
-          break;
-        }
-        if (parent === 'download') break;
-        parent = parent.includes('/') ? parent.slice(0, parent.lastIndexOf('/')) : 'download';
-      }
-      if (canConfirmMissing) deletions.push(localPath);
-    }
-    await this.persistAccessStates();
-    this.addCheckHistory({
-      outdated: outdatedDocs,
-      denied: deniedItems,
-      dirs: checkedDirs,
-      docs: checkedDocs,
-      items: findings,
-      hidden,
-      revoked,
-      restored,
-    });
-    // Keep folder-state changes pending when updates need confirmation so the
-    // eventual sync snapshot records both changes in one commit.
-    if (outdatedDocs === 0 && deletions.length === 0) await commitPendingFolderHistoryChanges();
-    return { outdated: outdatedDocs, denied: deniedItems, dirs: checkedDirs, docs: checkedDocs, deletions };
   }
 
   /** Queue changed/new documents for user-confirmed update. */
@@ -1035,7 +795,7 @@ class FileUpdateTracker {
     await this.persistCheckHistory(key);
   }
 
-  /** Clear history for the current account, retaining its access-state baseline. */
+  /** Clear history for the current account. */
   async clearCheckHistory(): Promise<void> {
     const key = this.historyKey;
     if (!key) throw new Error('Cannot clear history without an account scope');
@@ -1127,95 +887,6 @@ class FileUpdateTracker {
       });
     }
     return loading;
-  }
-
-  private async loadAccessStates() {
-    const key = this.historyKey;
-    if (!key || this.accessStateByHistoryKey.has(key)) return;
-    let loading = this.accessStateLoads.get(key);
-    if (!loading) {
-      loading = this.readAccessStates(key);
-      this.accessStateLoads.set(key, loading);
-    }
-    await loading;
-  }
-
-  private async readAccessStates(key: string) {
-    const storageKey = `${key}:access-state`;
-    try {
-      let raw: string | null;
-      if (usesSharedHistoryStorage()) {
-        const [stored, legacy] = await Promise.all([
-          getSetting(storageKey),
-          Promise.resolve(typeof window === 'undefined' ? null : window.localStorage.getItem(storageKey)),
-        ]);
-        raw = stored ?? legacy;
-      } else {
-        raw = typeof window === 'undefined' ? null : window.localStorage.getItem(storageKey);
-      }
-
-      const states = new Map<string, KnownAccessState>();
-      if (raw) {
-        const parsed: unknown = JSON.parse(raw);
-        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-          throw new Error('Persisted access state must be an object');
-        }
-        for (const [id, value] of Object.entries(parsed)) {
-          if (
-            typeof value === 'object'
-            && value !== null
-            && ((value as KnownAccessState).status === 'accessible'
-              || (value as KnownAccessState).status === 'denied')
-            && typeof (value as KnownAccessState).title === 'string'
-            && typeof (value as KnownAccessState).path === 'string'
-          ) {
-            states.set(id, value as KnownAccessState);
-          }
-        }
-      }
-      this.accessStateByHistoryKey.set(key, states);
-      if (usesSharedHistoryStorage() && typeof window !== 'undefined') {
-        if (raw) await setSetting(storageKey, raw);
-        window.localStorage.removeItem(storageKey);
-      }
-    } catch (error) {
-      this.accessStateLoadFailures.add(key);
-      console.error('[cfms:check] Failed to load persisted access states:', error);
-      throw error;
-    }
-  }
-
-  private knownAccessState(id: string): KnownAccessState | undefined {
-    return this.historyKey
-      ? this.accessStateByHistoryKey.get(this.historyKey)?.get(id)
-      : undefined;
-  }
-
-  private setKnownAccessState(id: string, state: KnownAccessState) {
-    if (!this.historyKey) return;
-    this.accessStateByHistoryKey.get(this.historyKey)?.set(id, state);
-  }
-
-  private async persistAccessStates() {
-    const key = this.historyKey;
-    if (!key) return;
-    if (this.accessStateLoadFailures.has(key)) {
-      throw new Error(`Access states for ${key} could not be loaded`);
-    }
-    const states = this.accessStateByHistoryKey.get(key);
-    if (!states) return;
-    const storageKey = `${key}:access-state`;
-    const serialized = JSON.stringify(Object.fromEntries(states));
-    try {
-      if (usesSharedHistoryStorage()) {
-        await setSetting(storageKey, serialized);
-      } else if (typeof window !== 'undefined') {
-        window.localStorage.setItem(storageKey, serialized);
-      }
-    } catch (error) {
-      console.error('[cfms:check] Failed to persist access states:', error);
-      throw error;
-    }
   }
 
   private parseCheckHistory(raw: string | null): CheckHistoryEntry[] {

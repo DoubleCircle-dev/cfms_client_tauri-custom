@@ -97,6 +97,28 @@ export interface FileAutoCheckState {
   schedule: FileAutoCheckSchedule;
 }
 
+/** A check plan the user confirmed in the interactive flow. */
+export interface ApplyFileUpdatesRequest {
+  items: FileAutoCheckItem[];
+  deletions: string[];
+  /** Per-document overwrite decisions from the conflict dialog. */
+  strategies: Record<string, string>;
+  /** Whether the user confirmed deleting local files missing from the server. */
+  deleteStale: boolean;
+}
+
+/** Outcome of applying one confirmed plan. */
+export interface FileUpdateApplyResult {
+  queued: number;
+  updated: number;
+  skipped: number;
+  denied: number;
+  failed: number;
+  deleted: number;
+  /** Download task IDs created by the run. */
+  taskIds: string[];
+}
+
 /** Read the last report and the current timer state. */
 export async function getFileAutoCheckState(): Promise<FileAutoCheckState | null> {
   if (!isTauriRuntime()) return null;
@@ -121,6 +143,28 @@ export async function rebaseFileAutoCheckSchedule(): Promise<void> {
   } catch (error) {
     console.warn('[cfms:check] Could not rebase the background check schedule:', error);
   }
+}
+
+/**
+ * Run the interactive "check now" flow.
+ *
+ * This uses the same backend walk as the scheduled service, with automatic
+ * downloading forced off. The result is a plan: the UI stages it as pending
+ * updates and the user confirms when to apply it.
+ */
+export async function checkFileUpdates(): Promise<FileAutoCheckReport> {
+  const report = await invoke<FileAutoCheckReport | null>('check_file_updates');
+  if (!report) throw new Error('File update check returned no result');
+  return report;
+}
+
+/** Apply a plan the user confirmed. */
+export async function applyFileUpdates(
+  request: ApplyFileUpdatesRequest,
+): Promise<FileUpdateApplyResult> {
+  const result = await invoke<FileUpdateApplyResult | null>('apply_file_updates', { request });
+  if (!result) throw new Error('File update application returned no result');
+  return result;
 }
 
 /**

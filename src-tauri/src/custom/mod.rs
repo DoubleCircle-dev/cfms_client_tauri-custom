@@ -70,6 +70,8 @@ macro_rules! invoke_handler {
             $crate::commands::browsing::download_git_commit,
             $crate::commands::get_file_auto_check_state,
             $crate::commands::rebase_file_auto_check_schedule,
+            $crate::commands::check_file_updates,
+            $crate::commands::apply_file_updates,
             $crate::commands::get_extension_overview,
             $crate::commands::import_extension_package,
             $crate::commands::refresh_extension_catalog,

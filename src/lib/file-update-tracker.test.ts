@@ -1,44 +1,20 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const files = vi.hoisted(() => ({
-  checkDownloadsExist: vi.fn(),
-  deleteDownloadFile: vi.fn(),
-  getDocumentInfo: vi.fn(),
-  listDownloadFiles: vi.fn(),
-}));
 const sharedSettings = vi.hoisted(() => ({
   get: vi.fn(),
   set: vi.fn(),
 }));
-// The tracker compares directory entries against local files.
-vi.mock('#lib/api/files.ts', () => files);
 vi.mock('#lib/api/settings.ts', () => ({
   getSetting: sharedSettings.get,
   setSetting: sharedSettings.set,
 }));
-const placeholders = vi.hoisted(() => ({
-  commitPendingFolderHistoryChanges: vi.fn(),
-  ensureDownloadFolderPlaceholder: vi.fn(),
-  ensureDownloadPlaceholder: vi.fn(),
-  recordFolderHistoryMarker: vi.fn(),
-}));
 vi.mock('#lib/sync-all.svelte.ts', () => ({
-  DENIED_FOLDER_MARKER_FILENAME: '.cfms-no-folder-access',
-  EMPTY_FOLDER_MARKER_FILENAME: '.cfms-empty-folder',
-  FOLDER_HOLDUP_MARKER_FILENAME: '.cfms-folder-holdup',
-  makeDownloadPath: (p: string[]) => p.join('/'),
-  commitPendingFolderHistoryChanges: placeholders.commitPendingFolderHistoryChanges,
   readLocalDocumentStates: vi.fn(),
-  ensureDownloadFolderPlaceholder: placeholders.ensureDownloadFolderPlaceholder,
-  ensureDownloadPlaceholder: placeholders.ensureDownloadPlaceholder,
-  recordFolderHistoryMarker: placeholders.recordFolderHistoryMarker,
 }));
 
-import { deniedDocuments } from './denied-documents.svelte';
 import { fileUpdateTracker } from './file-update-tracker.svelte';
 import type { ExtensionCheckHistoryRecord, FileAutoCheckReport } from './file-auto-check';
-import { readLocalDocumentStates } from '#lib/sync-all.svelte.ts';
 
 const HISTORY_KEY_PREFIX = 'cfms:file-check-history:v1';
 let testScope = 0;
@@ -47,55 +23,14 @@ function scopeFor(serverAddress: string, username: string) {
   return { serverAddress, username };
 }
 
-/** Serve one flat directory of documents. */
-function serve(documents: { id: string; title: string; state?: Record<string, unknown> }[]) {
-  const entries = documents.map((d) => ({
-    id: d.id,
-    title: d.title,
-    size: 1,
-    last_modified: null,
-    sha256: 'H',
-  }));
-  vi.mocked(readLocalDocumentStates).mockResolvedValue(
-    documents.map((d) => ({
-      doc: entries.find((entry) => entry.id === d.id),
-      path: d.title,
-      localHash: null,
-      existsLocally: false,
-      isCurrent: false,
-      mismatched: false,
-      ...d.state,
-    })) as never,
-  );
-  return async () => ({ folders: [], documents: entries });
-}
-
 beforeEach(() => {
   window.localStorage.clear();
   const scope = scopeFor('reset', `test-${++testScope}`);
   fileUpdateTracker.useAccountScope(scope);
-  deniedDocuments.useAccountScope(scope);
-  deniedDocuments.clearAll();
-  files.getDocumentInfo.mockReset();
-  files.getDocumentInfo.mockResolvedValue(null);
   sharedSettings.get.mockReset();
   sharedSettings.get.mockResolvedValue(null);
   sharedSettings.set.mockReset();
   sharedSettings.set.mockResolvedValue(undefined);
-  files.checkDownloadsExist.mockReset();
-  files.checkDownloadsExist.mockResolvedValue([]);
-  files.listDownloadFiles.mockReset();
-  files.listDownloadFiles.mockResolvedValue([]);
-  files.deleteDownloadFile.mockReset();
-  files.deleteDownloadFile.mockResolvedValue(true);
-  placeholders.commitPendingFolderHistoryChanges.mockReset();
-  placeholders.commitPendingFolderHistoryChanges.mockResolvedValue(false);
-  placeholders.ensureDownloadFolderPlaceholder.mockReset();
-  placeholders.ensureDownloadFolderPlaceholder.mockResolvedValue(false);
-  placeholders.ensureDownloadPlaceholder.mockReset();
-  placeholders.ensureDownloadPlaceholder.mockResolvedValue(false);
-  vi.mocked(readLocalDocumentStates).mockReset();
-  vi.mocked(readLocalDocumentStates).mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -276,7 +211,7 @@ describe('check history scoping', () => {
     expect(fileUpdateTracker.checkHistoryLimit).toBe(2);
   });
 
-  it('clears only the current account log and preserves access-state tracking', async () => {
+  it('clears only the current account log', async () => {
     const scope = scopeFor('wss://clear.example', 'alice');
     fileUpdateTracker.useAccountScope(scope);
     fileUpdateTracker.addCheckHistory({
@@ -288,219 +223,14 @@ describe('check history scoping', () => {
       hidden: 0,
     });
     const key = `${HISTORY_KEY_PREFIX}:wss%3A%2F%2Fclear.example:alice`;
-    const accessState = JSON.stringify({
-      'document:d1': { status: 'accessible', title: 'report', path: 'report.txt' },
-    });
-    window.localStorage.setItem(`${key}:access-state`, accessState);
 
     await fileUpdateTracker.clearCheckHistory();
 
     expect(fileUpdateTracker.checkHistory).toEqual([]);
     expect(JSON.parse(window.localStorage.getItem(key)!)).toEqual([]);
-    expect(window.localStorage.getItem(`${key}:access-state`)).toBe(accessState);
 
     fileUpdateTracker.useAccountScope(scopeFor('wss://clear.example', 'bob'));
     expect(fileUpdateTracker.checkHistory).toEqual([]);
-  });
-});
-
-describe('what a check reports', () => {
-  it('stages local files missing from an accessible server directory', async () => {
-    files.listDownloadFiles.mockResolvedValue(['archive/HAIL.txt']);
-    const listFn = vi.fn(async (id: string | null) =>
-      id === null
-        ? { folders: [{ id: 'archive', name: 'archive', created_time: null }], documents: [] }
-        : { folders: [], documents: [] },
-    );
-
-    const result = await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    expect(result.deletions).toEqual(['archive/HAIL.txt']);
-  });
-
-  it('does not stage local files below an inaccessible server directory', async () => {
-    files.listDownloadFiles.mockResolvedValue(['locked/old.txt']);
-    const listFn = vi.fn(async (id: string | null) => {
-      if (id === null) {
-        return { folders: [{ id: 'locked', name: 'locked', created_time: null }], documents: [] };
-      }
-      throw new Error('Server returned 403: access denied');
-    });
-
-    const result = await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    expect(result.deletions).toEqual([]);
-  });
-
-  it('finds updates from the listing without probing document metadata', async () => {
-    const listFn = serve([
-      { id: 'fresh', title: 'fresh.txt', state: {} },
-      { id: 'old', title: 'old.txt', state: { existsLocally: true, mismatched: true } },
-    ]);
-    files.getDocumentInfo.mockRejectedValue(new Error('Server returned 403: access denied'));
-
-    const result = await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    expect(result).toMatchObject({ outdated: 2, denied: 0 });
-    expect(files.getDocumentInfo).not.toHaveBeenCalled();
-    expect(fileUpdateTracker.checkHistory.at(-1)).toMatchObject({ changed: 2, denied: 0 });
-    expect(placeholders.ensureDownloadPlaceholder).not.toHaveBeenCalled();
-  });
-
-  it('leaves the local tree alone for a document it can read', async () => {
-    const listFn = serve([{ id: 'fresh', title: 'fresh.txt', state: {} }]);
-
-    await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    expect(placeholders.ensureDownloadPlaceholder).not.toHaveBeenCalled();
-  });
-
-  it('records revoked and restored listing access for a folder', async () => {
-    const scope = scopeFor('wss://folder-access.example', 'transition');
-    fileUpdateTracker.useAccountScope(scope);
-    deniedDocuments.useAccountScope(scope);
-    let folderDenied = false;
-    const listFn = vi.fn(async (id: string | null) => {
-      if (id === null) {
-        return { folders: [{ id: 'f1', name: 'Reports', created_time: null }], documents: [] };
-      }
-      if (folderDenied) throw new Error('Server returned 403: access denied');
-      return { folders: [], documents: [] };
-    });
-
-    await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-    folderDenied = true;
-    await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    expect(fileUpdateTracker.checkHistory.at(-1)?.items).toContainEqual(
-      expect.objectContaining({ id: 'folder:f1', kind: 'access_revoked', path: 'Reports' }),
-    );
-
-    folderDenied = false;
-    await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    expect(fileUpdateTracker.checkHistory.at(-1)?.items).toContainEqual(
-      expect.objectContaining({ id: 'folder:f1', kind: 'access_restored', path: 'Reports' }),
-    );
-  });
-
-  it('creates a marker for an empty server folder', async () => {
-    const listFn = vi.fn(async (id: string | null) =>
-      id === null
-        ? { folders: [{ id: 'empty-folder', name: 'archive', created_time: null }], documents: [] }
-        : { folders: [], documents: [] },
-    );
-
-    await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    expect(placeholders.ensureDownloadFolderPlaceholder).toHaveBeenCalledWith(
-      'archive',
-      '.cfms-empty-folder',
-    );
-  });
-
-  it('records a folder whose listing is denied and creates its marker', async () => {
-    const listFn = vi.fn(async (id: string | null) => {
-      if (id === null) {
-        return { folders: [{ id: 'locked-folder', name: 'locked', created_time: null }], documents: [] };
-      }
-      throw new Error('Server returned 403: access denied');
-    });
-
-    const result = await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    expect(placeholders.ensureDownloadFolderPlaceholder).toHaveBeenCalledWith(
-      'locked',
-      '.cfms-no-folder-access',
-    );
-    expect(result.denied).toBe(1);
-    expect(fileUpdateTracker.checkHistory.at(-1)).toMatchObject({
-      denied: 1,
-      items: [{ id: 'folder:locked-folder', title: 'locked', path: 'locked', kind: 'denied' }],
-    });
-    expect(placeholders.commitPendingFolderHistoryChanges).toHaveBeenCalledOnce();
-  });
-
-  it('records a restored folder permission and commits its history marker', async () => {
-    const deniedMarker = 'locked/.cfms-no-folder-access';
-    files.checkDownloadsExist.mockResolvedValue([deniedMarker]);
-    const listFn = vi.fn(async (id: string | null) =>
-      id === null
-        ? { folders: [{ id: 'locked-folder', name: 'locked', created_time: null }], documents: [] }
-        : { folders: [], documents: [] },
-    );
-
-    await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    expect(files.deleteDownloadFile).toHaveBeenCalledWith(deniedMarker);
-    expect(placeholders.recordFolderHistoryMarker).toHaveBeenCalledWith(
-      '* folder permission restored: locked',
-    );
-    expect(placeholders.commitPendingFolderHistoryChanges).toHaveBeenCalledOnce();
-  });
-
-  it('defers folder history commits while file updates await confirmation', async () => {
-    const deniedMarker = 'locked/.cfms-no-folder-access';
-    files.checkDownloadsExist.mockResolvedValue([deniedMarker]);
-    vi.mocked(readLocalDocumentStates).mockImplementation(async (documents, pathParts) =>
-      documents.length === 0
-        ? []
-        : [{
-          doc: documents[0],
-          path: [...pathParts, documents[0].title].join('/'),
-          localHash: null,
-          existsLocally: false,
-          isCurrent: false,
-          mismatched: false,
-        }]);
-    const listFn = vi.fn(async (id: string | null) =>
-      id === null
-        ? { folders: [{ id: 'locked-folder', name: 'locked', created_time: null }], documents: [] }
-        : {
-          folders: [],
-          documents: [{
-            id: 'fresh',
-            title: 'fresh.txt',
-            size: 1,
-            last_modified: null,
-            sha256: 'HASH',
-          }],
-        },
-    );
-
-    const result = await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    expect(result.outdated).toBe(1);
-    expect(placeholders.recordFolderHistoryMarker).toHaveBeenCalledWith(
-      '* folder permission restored: locked',
-    );
-    expect(placeholders.commitPendingFolderHistoryChanges).not.toHaveBeenCalled();
-  });
-
-  it('classifies why each document was flagged, and names it', async () => {
-    const listFn = serve([
-      { id: 'new', title: 'new.txt', state: {} },
-      { id: 'edit', title: 'edit.txt', state: { existsLocally: true, mismatched: true } },
-      { id: 'nohash', title: 'nohash.txt', state: { existsLocally: true } },
-    ]);
-
-    await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-
-    expect(fileUpdateTracker.checkHistory.at(-1)?.items).toEqual([
-      { id: 'new', title: 'new.txt', path: 'new.txt', kind: 'added' },
-      { id: 'edit', title: 'edit.txt', path: 'edit.txt', kind: 'modified' },
-      { id: 'nohash', title: 'nohash.txt', path: 'nohash.txt', kind: 'unverifiable' },
-    ]);
-  });
-
-  it('does not let a recorded denial hide a listed outdated document', async () => {
-    deniedDocuments.mark({ docId: 'locked', path: 'locked.txt' });
-    files.getDocumentInfo.mockRejectedValue(new Error('Server returned 403: access denied'));
-    const listFn = serve([{ id: 'locked', title: 'locked.txt', state: {} }]);
-
-    await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
-    expect(files.getDocumentInfo).not.toHaveBeenCalled();
-    expect(fileUpdateTracker.checkHistory.at(-1)).toMatchObject({ changed: 1, denied: 0 });
   });
 });
 
@@ -557,6 +287,23 @@ describe('background check reports', () => {
     expect([...fileUpdateTracker.pendingUpdates].map((item) => item.id)).toEqual(['doc-1']);
     expect(fileUpdateTracker.pendingDeletions).toEqual(['archive/old.txt']);
     expect(fileUpdateTracker.nextCheckTime).toBe(2_000);
+  });
+
+  it('keeps a manual check pending without moving the background timer', () => {
+    fileUpdateTracker.applySchedule({ lastCheckAt: 100, nextCheckAt: 200 });
+
+    const applied = fileUpdateTracker.applyManualCheckReport(report({
+      items: [{ id: 'doc-manual', title: 'a.txt', path: 'a.txt', sha256: 'HASH', existedLocally: true }],
+      deletions: ['archive/old.txt'],
+    }));
+
+    expect(applied).toBe(true);
+    expect(fileUpdateTracker.nextCheckTime).toBe(200);
+    expect(fileUpdateTracker.pendingUpdates).toEqual([
+      expect.objectContaining({ id: 'doc-manual', existedLocally: true }),
+    ]);
+    expect(fileUpdateTracker.pendingDeletions).toEqual(['archive/old.txt']);
+    expect(fileUpdateTracker.recentlyUpdatedDocumentIds.has('doc-manual')).toBe(false);
   });
 
   it('does not re-queue updates the service already downloaded', () => {

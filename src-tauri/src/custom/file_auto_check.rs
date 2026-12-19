@@ -12,14 +12,15 @@
 //!
 //! # Division of labour with the frontend
 //!
-//! This service owns two things the Webview cannot own reliably: *when* the
-//! check runs, and the recursive comparison itself. Everything that needs a UI
-//! (the conflict prompt, placeholders for denied folders, the check history
-//! list, the git snapshot) still lives in the Svelte layer, which reacts to
-//! [`CHECK_EVENT`]. A background check therefore reports what it found and —
-//! when the user enabled "download updates immediately" — applies downloads
-//! and safe deletions with the configured overwrite strategy, but never asks a
-//! question.
+//! One native pipeline serves both modes: list the server tree, compare each
+//! document's digest with the local copy, produce the pending plan, then apply
+//! it. The automatic mode applies the plan itself when the user enabled
+//! "download updates immediately" and removes local files the server no longer
+//! lists, so the download root mirrors the server. The manual mode returns the
+//! plan to the Webview, which shows the conflict prompt, records the check
+//! history and asks before applying; the confirmed plan then goes back through
+//! the same native apply path. Lists of inaccessible folders are simply skipped
+//! and are left untouched locally.
 //!
 //! # Freshness
 //!
@@ -27,13 +28,13 @@
 //! from disk. Nothing is cached across runs, so the first check after a cold
 //! start is as accurate as any other one.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::watch;
 
@@ -85,7 +86,7 @@ const FOLDER_HOLDUP_MARKER: &str = ".cfms-folder-holdup";
 
 /// One server document that is missing locally or superseded by a newer
 /// revision.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileAutoCheckItem {
     /// Server document ID.
@@ -291,6 +292,59 @@ impl ExtensionCheckHistoryRecord {
 pub struct FileAutoCheckScope {
     pub folder_id: Option<String>,
     pub path_parts: Vec<String>,
+}
+
+/// One plan handed back to the UI after a manual check.
+///
+/// The interactive flow checks with the same engine as the background
+/// service, then waits for the user to confirm the updates. The request names
+/// the exact documents and deletions the user confirmed; the download or
+/// deletion still happens through the backend, so the interactive and
+/// automatic runs share one executor.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyFileUpdatesRequest {
+    #[serde(default)]
+    pub items: Vec<FileAutoCheckItem>,
+    #[serde(default)]
+    pub deletions: Vec<String>,
+    /// Per-document overwrite decisions from the conflict dialog.
+    #[serde(default)]
+    pub strategies: HashMap<String, String>,
+    /// Whether the user confirmed deleting local files the server no longer lists.
+    #[serde(default)]
+    pub delete_stale: bool,
+}
+
+/// Counts and task handles from one update application.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileUpdateApplyResult {
+    /// Documents that were absent locally and are now queued.
+    pub queued: u32,
+    /// Documents that replaced an existing local copy and are now queued.
+    pub updated: u32,
+    /// Documents left untouched by the "skip" overwrite strategy.
+    pub skipped: u32,
+    /// Documents the server refused to hand over.
+    pub denied: u32,
+    /// Documents the download queue refused for another reason.
+    pub failed: u32,
+    /// Local files removed because the server no longer lists them.
+    pub deleted: u32,
+    /// Download task IDs created by this run, for completion tracking.
+    pub task_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ApplyOutcome {
+    queued: u32,
+    updated: u32,
+    skipped: u32,
+    denied: u32,
+    failed: u32,
+    denied_items: Vec<FileAutoCheckDeniedItem>,
+    task_ids: Vec<String>,
 }
 
 /// Live scheduler state shared between the service, the IPC commands and the
@@ -640,20 +694,19 @@ pub async fn check_for_extension(
     Ok(report)
 }
 
-async fn perform_check(
+/// Walk the server tree and compare it with the local download root.
+///
+/// Every entry point — the background scheduler, extension calls and the
+/// interactive "check now" button — uses this one walk. It never downloads or
+/// deletes; applying the resulting plan is [perform_check]'s automatic mode or
+/// the user-confirmed [apply_manual_updates].
+async fn build_check_report(
     app: &AppHandle,
+    download_root: &Path,
     settings: &AutoCheckSettings,
-    update_local_files: bool,
     scope: Option<&FileAutoCheckScope>,
-    delete_stale: bool,
+    write_markers: bool,
 ) -> Result<FileAutoCheckReport, String> {
-    let runtime = Arc::clone(&app.state::<AppHandleState>().custom.file_auto_check);
-    let _check_guard = runtime.check_lock.lock().await;
-    let download_root = {
-        let state = app.state::<AppHandleState>();
-        crate::commands::resolve_download_root(app, &state).await?
-    };
-
     let mut report = FileAutoCheckReport {
         account: settings.username.clone(),
         auto_download: settings.auto_download,
@@ -663,7 +716,7 @@ async fn perform_check(
         ..Default::default()
     };
 
-    let local_files = collect_download_files(&download_root)?;
+    let local_files = collect_download_files(download_root)?;
     let held_folders = held_folders_from_paths(&local_files);
     let mut server_paths = HashSet::new();
     let mut walked_dirs = HashSet::new();
@@ -698,7 +751,7 @@ async fn perform_check(
             Err(error) if path_parts.is_empty() => return Err(error),
             Err(error) => {
                 failed_dirs.insert(directory_path.clone());
-                tracing::warn!("Automatic check could not list {}: {error}", directory_path);
+                tracing::warn!("File check could not list {}: {error}", directory_path);
                 continue;
             }
         };
@@ -713,15 +766,15 @@ async fn perform_check(
 
         if !path_parts.is_empty() && listing.documents.is_empty() && listing.folders.is_empty() {
             let marker_path = format!("{directory_path}/{EMPTY_FOLDER_MARKER}");
-            if update_local_files {
-                ensure_local_placeholder(&download_root, &marker_path)?;
+            if write_markers {
+                ensure_local_placeholder(download_root, &marker_path)?;
             }
             server_paths.insert(marker_path);
         }
 
         for document in &listing.documents {
             let path = make_download_path_with_title(&path_parts, &document.title);
-            let local_hash = local_document_hash(&download_root, &path).await;
+            let local_hash = local_document_hash(download_root, &path).await;
             if is_local_copy_current(local_hash.as_deref(), document) {
                 continue;
             }
@@ -736,12 +789,17 @@ async fn perform_check(
         }
 
         for folder in &listing.folders {
-            if depth + 1 > MAX_WALK_DEPTH {
-                continue;
-            }
             let mut child_parts = path_parts.clone();
             child_parts.push(folder.name.clone());
-            if is_path_held(&make_download_path(&child_parts), &held_folders) {
+            let child_path = make_download_path(&child_parts);
+            if is_path_held(&child_path, &held_folders) {
+                continue;
+            }
+            if depth + 1 > MAX_WALK_DEPTH {
+                // This subtree was never inspected. Treat it like a directory
+                // that could not be listed so the deletion pass below never
+                // mistakes files under it for server-side removals.
+                failed_dirs.insert(child_path);
                 continue;
             }
             pending.push((Some(folder.id.clone()), child_parts, depth + 1));
@@ -770,14 +828,118 @@ async fn perform_check(
         }
     }
 
-    if update_local_files && settings.auto_download && !report.items.is_empty() {
-        apply_downloads(app, &download_root, settings, &mut report).await;
-    }
-    if update_local_files && settings.auto_download && delete_stale {
-        report.deleted = delete_stale_files(&download_root, &report.deletions)?;
+    Ok(report)
+}
+
+/// Walk once and apply the plan when automatic downloading is enabled.
+async fn perform_check(
+    app: &AppHandle,
+    settings: &AutoCheckSettings,
+    update_local_files: bool,
+    scope: Option<&FileAutoCheckScope>,
+    delete_stale: bool,
+) -> Result<FileAutoCheckReport, String> {
+    let runtime = Arc::clone(&app.state::<AppHandleState>().custom.file_auto_check);
+    let _check_guard = runtime.check_lock.lock().await;
+    let download_root = {
+        let state = app.state::<AppHandleState>();
+        crate::commands::resolve_download_root(app, &state).await?
+    };
+    let mut report =
+        build_check_report(app, &download_root, settings, scope, update_local_files).await?;
+
+    if update_local_files && settings.auto_download {
+        let (outcome, deleted) = apply_plan(
+            app,
+            &download_root,
+            &settings.overwrite_strategy,
+            &HashMap::new(),
+            &report.items,
+            &report.deletions,
+            delete_stale,
+        )
+        .await?;
+        report.deleted = deleted;
+        merge_apply_outcome(&mut report, outcome);
     }
 
     Ok(report)
+}
+
+/// Handle the interactive "check now" action.
+///
+/// Manual checks always stay in the pending state: they never download or
+/// delete by themselves. The user confirms the staged plan and the same apply
+/// path as the background service runs in [apply_manual_updates].
+pub async fn check_manually(app: &AppHandle) -> Result<FileAutoCheckReport, String> {
+    if !is_logged_in(app).await {
+        return Err("Not logged in".into());
+    }
+    let mut settings = read_settings(app)
+        .await
+        .ok_or_else(|| "File update settings are unavailable".to_string())?;
+    settings.auto_download = false;
+
+    let runtime = Arc::clone(&app.state::<AppHandleState>().custom.file_auto_check);
+    let _check_guard = runtime.check_lock.lock().await;
+    let download_root = {
+        let state = app.state::<AppHandleState>();
+        crate::commands::resolve_download_root(app, &state).await?
+    };
+    let mut report = build_check_report(app, &download_root, &settings, None, true).await?;
+    let finished_at = now_ms();
+    report.checked_at = finished_at;
+    report.next_check_at = finished_at + settings.interval_ms();
+    Ok(report)
+}
+
+/// Apply the plan a user confirmed.
+pub async fn apply_manual_updates(
+    app: &AppHandle,
+    request: ApplyFileUpdatesRequest,
+) -> Result<FileUpdateApplyResult, String> {
+    if !is_logged_in(app).await {
+        return Err("Not logged in".into());
+    }
+    let settings = read_settings(app)
+        .await
+        .ok_or_else(|| "File update settings are unavailable".to_string())?;
+
+    let runtime = Arc::clone(&app.state::<AppHandleState>().custom.file_auto_check);
+    let _check_guard = runtime.check_lock.lock().await;
+    let download_root = {
+        let state = app.state::<AppHandleState>();
+        crate::commands::resolve_download_root(app, &state).await?
+    };
+
+    let (outcome, deleted) = apply_plan(
+        app,
+        &download_root,
+        &settings.overwrite_strategy,
+        &request.strategies,
+        &request.items,
+        &request.deletions,
+        request.delete_stale,
+    )
+    .await?;
+
+    Ok(FileUpdateApplyResult {
+        queued: outcome.queued,
+        updated: outcome.updated,
+        skipped: outcome.skipped,
+        denied: outcome.denied,
+        failed: outcome.failed,
+        deleted,
+        task_ids: outcome.task_ids,
+    })
+}
+
+fn merge_apply_outcome(report: &mut FileAutoCheckReport, outcome: ApplyOutcome) {
+    report.downloaded = outcome.queued + outcome.updated;
+    report.skipped = outcome.skipped;
+    report.denied += outcome.denied;
+    report.download_failed = outcome.failed;
+    report.denied_items.extend(outcome.denied_items);
 }
 
 fn collect_download_files(download_root: &Path) -> Result<Vec<String>, String> {
@@ -940,24 +1102,54 @@ async fn sleep_between_listings() {
     tokio::time::sleep(Duration::from_millis(DIRECTORY_DELAY_MS)).await;
 }
 
-/// Queue the downloads a check found, honouring the configured overwrite
-/// strategy exactly like the interactive sync does.
-async fn apply_downloads(
+/// Apply one check plan: remove the stale local files (when requested) and
+/// queue the downloads.
+///
+/// Both the automatic scheduler and the user-confirmed interactive path call
+/// this, so a plan is executed by one implementation regardless of which mode
+/// produced it. Deletions run first: a local file that became a directory on
+/// the server would otherwise block the download that needs that directory.
+async fn apply_plan(
     app: &AppHandle,
     download_root: &Path,
-    settings: &AutoCheckSettings,
-    report: &mut FileAutoCheckReport,
-) {
+    default_strategy: &str,
+    strategies: &HashMap<String, String>,
+    items: &[FileAutoCheckItem],
+    deletions: &[String],
+    delete_stale: bool,
+) -> Result<(ApplyOutcome, u32), String> {
+    let deleted = if delete_stale && !deletions.is_empty() {
+        delete_stale_files(download_root, deletions)?
+    } else {
+        0
+    };
+    let outcome = apply_items(app, download_root, default_strategy, strategies, items).await;
+    Ok((outcome, deleted))
+}
+
+/// Queue the downloads in one plan, honouring the overwrite strategy.
+async fn apply_items(
+    app: &AppHandle,
+    download_root: &Path,
+    default_strategy: &str,
+    strategies: &HashMap<String, String>,
+    items: &[FileAutoCheckItem],
+) -> ApplyOutcome {
     let backup_suffix = backup_suffix_for();
-    for (index, item) in report.items.iter().enumerate() {
+    let mut outcome = ApplyOutcome::default();
+    for (index, item) in items.iter().enumerate() {
         if index > 0 && index % DOWNLOAD_BATCH_SIZE == 0 {
             tokio::time::sleep(Duration::from_millis(DOWNLOAD_BATCH_DELAY_MS)).await;
         }
 
+        let strategy = strategies
+            .get(&item.id)
+            .map(String::as_str)
+            .unwrap_or(default_strategy);
         if item.existed_locally {
-            match settings.overwrite_strategy.as_str() {
+            match strategy {
                 "skip" => {
-                    report.skipped += 1;
+                    outcome.skipped += 1;
                     continue;
                 }
                 "backup_rename" => {
@@ -981,22 +1173,35 @@ async fn apply_downloads(
         };
 
         match queued {
-            Ok(_) => report.downloaded += 1,
+            Ok(value) => {
+                if let Some(task_id) = value.get("task_id").and_then(serde_json::Value::as_str) {
+                    outcome.task_ids.push(task_id.to_string());
+                }
+                if item.existed_locally {
+                    outcome.updated += 1;
+                } else {
+                    outcome.queued += 1;
+                }
+            }
             Err(error) => {
                 if is_document_access_denied(&error) {
-                    report.denied += 1;
-                    report.denied_items.push(FileAutoCheckDeniedItem {
+                    outcome.denied += 1;
+                    outcome.denied_items.push(FileAutoCheckDeniedItem {
                         id: item.id.clone(),
                         title: item.title.clone(),
                         path: item.path.clone(),
                     });
+                    // Mirror the refused document with a local stand-in, as the
+                    // interactive flow did, so it is not re-offered forever.
+                    let _ = ensure_local_placeholder(download_root, &item.path);
                 } else {
-                    report.download_failed += 1;
-                    tracing::warn!("Background download of {} failed: {error}", item.path);
+                    outcome.failed += 1;
+                    tracing::warn!("File update download of {} failed: {error}", item.path);
                 }
             }
         }
     }
+    outcome
 }
 
 /// Move an outdated local copy aside before the new revision replaces it.
@@ -1206,6 +1411,32 @@ mod tests {
         assert_eq!(record.updates.items[0].kind, "modified");
         assert_eq!(record.updates.items[1].kind, "added");
         assert_eq!(record.denied.items.len(), 1);
+    }
+
+    #[test]
+    fn confirmed_plan_accepts_the_ui_payload() {
+        let request: ApplyFileUpdatesRequest = serde_json::from_value(serde_json::json!({
+            "items": [{
+                "id": "doc-1",
+                "title": "report.txt",
+                "path": "docs/report.txt",
+                "sha256": "HASH",
+                "existedLocally": true
+            }],
+            "deletions": ["docs/old.txt"],
+            "strategies": { "doc-1": "skip" },
+            "deleteStale": true
+        }))
+        .unwrap();
+
+        assert_eq!(request.items.len(), 1);
+        assert!(request.items[0].existed_locally);
+        assert_eq!(request.deletions, vec!["docs/old.txt"]);
+        assert_eq!(
+            request.strategies.get("doc-1").map(String::as_str),
+            Some("skip")
+        );
+        assert!(request.delete_stale);
     }
 
     #[test]
